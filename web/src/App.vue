@@ -16,7 +16,7 @@ function logout() {
   <header class="header">
     <div class="container header-inner">
       <RouterLink to="/" class="logo">
-        <span class="logo-bold">КИНО</span><span class="logo-light">ПЯТНИЦА</span>
+        <span class="logo-bold">КИНО</span><span class="logo-bold-s">/</span><span  class="logo-light">ПЯТНИЦА</span>
       </RouterLink>
 
       <div v-if="auth.isAuthenticated" class="user">
@@ -32,9 +32,16 @@ function logout() {
 </template>
 
 <style scoped>
+
 .header {
-  padding: 20px 0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin-bottom: 20px;
+  padding: 16px 0 28px;
+  background: linear-gradient(to bottom, rgba(13, 1, 24, 0.85) 0%, rgba(13, 1, 24, 0) 100%);
 }
+
 
 .header-inner {
   display: flex;
@@ -48,9 +55,18 @@ function logout() {
   letter-spacing: 0.02em;
   text-decoration: none;
   color: var(--text);
+  font-size: 1.7rem;
 }
 
 .logo-bold {
+  font-weight: 900;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  margin-right: 1px;
+}
+.logo-bold-s {
   font-weight: 900;
   background: var(--gradient);
   -webkit-background-clip: text;
@@ -60,7 +76,7 @@ function logout() {
 
 .logo-light {
   font-weight: 300;
-  margin-left: 6px;
+  margin-left: 1px;
 }
 
 .user {
