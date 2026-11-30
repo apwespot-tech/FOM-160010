@@ -1,0 +1,250 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background: #f0f2f5;
+    color: #1a1a2e;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+    line-height: 1.5;
+  }
+  
+  header {
+    text-align: center;
+    margin-bottom: 1.5rem;
+  }
+  
+  h1 {
+    font-size: 2rem;
+    color: #2d6a4f;
+  }
+  
+  .subtitle {
+    color: #6c757d;
+    font-size: 0.95rem;
+  }
+  
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.07);
+  }
+  
+  .card h2 {
+    font-size: 1.1rem;
+    margin-bottom: 0.75rem;
+    color: #2d6a4f;
+  }
+  
+  /* Форма */
+  #task-form {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  
+  #task-input {
+    flex: 1 1 180px;
+    padding: 0.5rem;
+    border: 1px solid #ced4da;
+    border-radius: 8px;
+    font-size: 1rem;
+  }
+  
+  #task-priority {
+    padding: 0.5rem;
+    border: 1px solid #ced4da;
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+  
+  button {
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: #2d6a4f;
+    color: #fff;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  
+  button:hover:not(:disabled) {
+    background: #1b4332;
+  }
+  
+  button:disabled {
+    background: #adb5bd;
+    cursor: not-allowed;
+  }
+  
+  /* Список задач */
+  #task-list {
+    list-style: none;
+  }
+  
+  #task-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem;
+    border-radius: 8px;
+    margin-bottom: 0.4rem;
+    background: #f8f9fa;
+    cursor: pointer;
+    border: 2px solid transparent;
+  }
+  
+  #task-list li.selected {
+    border-color: #2d6a4f;
+    background: #e8f5ee;
+  }
+  
+  #task-list li.done .task-title {
+    text-decoration: line-through;
+    color: #adb5bd;
+  }
+  
+  .task-title {
+    flex: 1;
+  }
+  
+  .priority-badge {
+    font-size: 0.75rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    color: #fff;
+  }
+  
+  .priority-high { background: #d00000; }
+  .priority-medium { background: #f48c06; }
+  .priority-low { background: #6c757d; }
+  
+  .task-time {
+    font-size: 0.8rem;
+    color: #6c757d;
+  }
+  
+  .delete-btn {
+    background: transparent;
+    color: #d00000;
+    font-size: 1.1rem;
+    padding: 0 0.4rem;
+  }
+  
+  .empty {
+    color: #adb5bd;
+    font-size: 0.9rem;
+    text-align: center;
+  }
+  
+  /* Таймер */
+  #timer-display {
+    font-size: 3.5rem;
+    font-weight: bold;
+    text-align: center;
+    color: #2d6a4f;
+    font-variant-numeric: tabular-nums;
+  }
+  
+  #timer-task-label {
+    text-align: center;
+    color: #6c757d;
+    font-size: 0.9rem;
+    margin-bottom: 0.75rem;
+  }
+  
+  .timer-buttons {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+  }
+  
+  /* Статистика */
+  .stats-grid {
+    display: flex;
+    gap: 1rem;
+  }
+  
+  .stat {
+    flex: 1;
+    text-align: center;
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 0.75rem;
+  }
+  
+  .stat-value {
+    display: block;
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: #2d6a4f;
+  }
+  
+  .stat-label {
+    font-size: 0.85rem;
+    color: #6c757d;
+  }
+  
+  /* Достижения */
+  #streak-display {
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+  }
+  
+  #achievements-list {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  
+  #achievements-list li {
+    background: #fff3cd;
+    border: 1px solid #ffc107;
+    border-radius: 8px;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.85rem;
+  }
+  
+  #achievements-list li.locked {
+    background: #f8f9fa;
+    border-color: #dee2e6;
+    color: #adb5bd;
+  }
+  /* Настройки таймера */
+.timer-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 15px;
+  font-size: 0.9rem;
+  color: #6c757d;
+}
+
+.timer-settings input {
+  width: 60px;
+  padding: 4px 8px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+#btn-set-timer {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  background: #6c757d; /* Серый цвет, чтобы не отвлекать от главных кнопок */
+}
+
+#btn-set-timer:hover:not(:disabled) {
+  background: #5a6268;
+}
