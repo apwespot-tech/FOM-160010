@@ -154,3 +154,36 @@ class EventUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     event_date: datetime | None = None
 
+
+class WheelMovie(BaseModel):
+    id: int
+    title: str
+    genre: str
+    poster_url: str | None
+    added_by: int
+    eliminated: bool
+
+
+class WheelSpinOut(BaseModel):
+    round_no: int
+    movie_id: int
+    sectors: list[int]
+    started_at: datetime
+    duration_ms: int
+    turns: int
+    sector_offset: float
+
+
+class WheelState(BaseModel):
+    server_time: datetime
+    phase: Literal["collecting", "countdown", "spinning", "between", "finished"]
+    countdown_to: datetime | None
+    spin_at: datetime | None
+    movies: list[WheelMovie]
+    spins: list[WheelSpinOut]
+    winner_id: int | None
+    locked: bool
+    can_add: bool
+    my_count: int
+    limit: int | None
+

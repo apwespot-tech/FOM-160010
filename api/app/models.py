@@ -4,6 +4,7 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, fun
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 
 
 class User(Base):
@@ -72,3 +73,19 @@ class Vote(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+class WheelSpin(Base):
+    __tablename__ = "wheel_spins"
+    __table_args__ = (
+        UniqueConstraint("event_id", "round_no", name="uq_spin_event_round"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    round_no: Mapped[int]
+    movie_id: Mapped[int] = mapped_column(ForeignKey("movies.id", ondelete="CASCADE"))
+    sectors: Mapped[list[int]] = mapped_column(JSON)
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    duration_ms: Mapped[int]
+    turns: Mapped[int]
+    sector_offset: Mapped[float]

@@ -20,6 +20,11 @@ def cast_vote(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if event.kind == "wheel":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "В этом вечере фильм выбирает колесо, голосования нет",
+        )
     movie = db.get(Movie, data.movie_id)
     if movie is None or movie.event_id != event.id:
         raise HTTPException(

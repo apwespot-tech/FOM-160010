@@ -6,6 +6,7 @@ from app.database import get_db
 from app.deps import get_current_user, get_member_event
 from app.models import Event, Movie, User
 from app.schemas import MovieCreate, MovieOut
+from app.wheel import check_movie_limit, ensure_editable, reschedule_idle
 
 router = APIRouter(prefix="/events/{event_id}/movies", tags=["movies"])
 
@@ -17,6 +18,9 @@ def add_movie(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    ensure_editable(db, event)
+    check_movie_limit(db, event, current_user)
+
     title = data.title.strip()
     duplicate = db.scalar(
         select(Movie.id).where(
@@ -36,6 +40,7 @@ def add_movie(
         added_by=current_user.id,
     )
     db.add(movie)
+    reschedule_idle(event)
     db.commit()
     db.refresh(movie)
     return movie
@@ -60,6 +65,8 @@ def delete_movie(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    ensure_editable(db, event)
+
     movie = db.get(Movie, movie_id)
     if movie is None or movie.event_id != event.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Фильм не найден")
