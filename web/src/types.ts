@@ -17,6 +17,14 @@ export interface User {
     invite_code: string
     owner_id: number
     participants_count: number
+    kind: 'vote' | 'wheel'
+    movie_limit: number
+    spin_seconds: number
+    countdown_seconds: number
+    wheel_mode: 'classic' | 'elimination'
+    start_mode: 'manual' | 'idle' | 'scheduled'
+    idle_minutes: number
+    spin_at: string | null
   }
   
   export interface EventDetail extends EventItem {
@@ -42,4 +50,39 @@ export interface User {
     winner: MovieResult | null
     tie: boolean
     movies: MovieResult[]
+  }
+
+  export type WheelPhase = 'collecting' | 'countdown' | 'spinning' | 'between' | 'finished'
+
+  export interface WheelMovie {
+    id: number
+    title: string
+    genre: string
+    poster_url: string | null
+    added_by: number
+    eliminated: boolean
+  }
+  
+  export interface WheelSpin {
+    round_no: number
+    movie_id: number
+    sectors: number[]
+    started_at: string
+    duration_ms: number
+    turns: number
+    sector_offset: number
+  }
+  
+  export interface WheelState {
+    server_time: string
+    phase: WheelPhase
+    countdown_to: string | null
+    spin_at: string | null
+    movies: WheelMovie[]
+    spins: WheelSpin[]
+    winner_id: number | null
+    locked: boolean
+    can_add: boolean
+    my_count: number
+    limit: number | null
   }

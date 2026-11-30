@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-
+import WheelView from '@/components/WheelView.vue'
 import { ApiError, api } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import type { EventDetail, MovieResult, Results } from '@/types'
@@ -203,7 +203,7 @@ function onKeydown(e: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   await refresh()
-  if (event.value) {
+  if (event.value && event.value.kind !== 'wheel') {
     timer = window.setInterval(() => refresh(true), 5000)
   }
 })
@@ -223,6 +223,8 @@ onUnmounted(() => {
   <div v-else-if="!event || !results" class="grid" aria-busy="true">
     <div v-for="n in 4" :key="n" class="skeleton-card"></div>
   </div>
+
+  <WheelView v-else-if="event.kind === 'wheel'" :event="event" />
 
   <template v-else>
     <header class="head">

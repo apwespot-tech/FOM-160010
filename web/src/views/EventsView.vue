@@ -20,6 +20,14 @@ const description = ref('')
 const eventDate = ref('')
 const formError = ref('')
 const creating = ref(false)
+const kind = ref<'vote' | 'wheel'>('vote')
+const movieLimit = ref(3)
+const spinSeconds = ref(10)
+const countdownSeconds = ref(0)
+const wheelMode = ref<'classic' | 'elimination'>('classic')
+const startMode = ref<'manual' | 'idle' | 'scheduled'>('manual')
+const idleMinutes = ref(10)
+const scheduledAt = ref('')
 const titleInput = ref<HTMLInputElement | null>(null)
 
 const joinCode = ref('')
@@ -90,7 +98,16 @@ function openForm() {
   description.value = ''
   formError.value = ''
   eventDate.value = defaultDate()
+  kind.value = 'vote'
+  movieLimit.value = 3
+  spinSeconds.value = 10
+  countdownSeconds.value = 0
+  wheelMode.value = 'classic'
+  startMode.value = 'manual'
+  idleMinutes.value = 10
+  scheduledAt.value = defaultDate()
   showForm.value = true
+  
 }
 
 function closeForm() {
@@ -131,16 +148,44 @@ async function createEvent() {
     formError.value = 'Выберите дату и время'
     return
   }
+  if (kind.value === 'wheel') {
+    if (!Number.isInteger(movieLimit.value) || movieLimit.value < 1 || movieLimit.value > 20) {
+      formError.value = 'Лимит фильмов: от 1 до 20'
+      return
+    }
+    if (startMode.value === 'idle') {
+      if (!Number.isInteger(idleMinutes.value) || idleMinutes.value < 1 || idleMinutes.value > 240) {
+        formError.value = 'Пауза до запуска: от 1 до 240 минут'
+        return
+      }
+    }
+    if (startMode.value === 'scheduled' && Number.isNaN(new Date(scheduledAt.value).getTime())) {
+      formError.value = 'Выбери время запуска колеса'
+      return
+    }
+  }
   creating.value = true
   try {
-    const created = await api<EventItem>('/events', {
-      method: 'POST',
-      body: {
-        title: title.value.trim(),
-        description: description.value.trim(),
-        event_date: eventDate.value,
-      },
-    })
+    const body: Record<string, unknown> = {
+      title: title.value.trim(),
+      description: description.value.trim(),
+      event_date: eventDate.value,
+    }
+    if (kind.value === 'wheel') {
+      Object.assign(body, {
+        kind: 'wheel',
+        movie_limit: movieLimit.value,
+        spin_seconds: spinSeconds.value,
+        countdown_seconds: countdownSeconds.value,
+        wheel_mode: wheelMode.value,
+        start_mode: startMode.value,
+        idle_minutes: idleMinutes.value,
+      })
+      if (startMode.value === 'scheduled') {
+        body.scheduled_at = new Date(scheduledAt.value).toISOString()
+      }
+    }
+    const created = await api<EventItem>('/events', { method: 'POST', body })
     showForm.value = false
     await router.push({ name: 'event', params: { id: created.id } })
   } catch (e) {
@@ -262,6 +307,7 @@ onUnmounted(() => {
                   {{ relativeLabel(event.event_date) }}
                 </span>
                 <span v-if="event.owner_id === auth.user?.id" class="owner">Организатор</span>
+                <span v-if="event.kind === 'wheel'" class="kind">Колесо</span>
               </div>
 
               <h3>{{ event.title }}</h3>
@@ -324,6 +370,82 @@ onUnmounted(() => {
             placeholder="Что смотрим, где собираемся"
           ></textarea>
         </label>
+        <div class="field">
+          <span class="muted">Тип вечера</span>
+          <div class="seg-row">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: kind === 'vote' }"
+              @click="kind = 'vote'"
+            >
+              Голосование
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: kind === 'wheel' }"
+              @click="kind = 'wheel'"
+            >
+              Колесо фортуны
+            </button>
+          </div>
+        </div>
+
+        <template v-if="kind === 'wheel'">
+          <label class="field">
+            <span class="muted">Фильмов на человека (у организатора без лимита)</span>
+            <input v-model.number="movieLimit" class="input" type="number" min="1" max="20" />
+          </label>
+
+          <div class="two">
+            <label class="field">
+              <span class="muted">Вращение</span>
+              <select v-model.number="spinSeconds" class="input">
+                <option :value="5">5 секунд</option>
+                <option :value="10">10 секунд</option>
+                <option :value="20">20 секунд</option>
+                <option :value="30">30 секунд</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="muted">Режим</span>
+              <select v-model="wheelMode" class="input">
+                <option value="classic">Классика</option>
+                <option value="elimination">На убывание</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span class="muted">Запуск колеса</span>
+            <select v-model="startMode" class="input">
+              <option value="manual">Вручную (кнопкой организатора)</option>
+              <option value="idle">Через паузу после последнего фильма</option>
+              <option value="scheduled">В назначенное время</option>
+            </select>
+          </label>
+
+          <label v-if="startMode === 'manual'" class="field">
+            <span class="muted">Обратный отсчёт перед вращением</span>
+            <select v-model.number="countdownSeconds" class="input">
+              <option :value="0">Без отсчёта</option>
+              <option :value="10">10 секунд</option>
+              <option :value="30">30 секунд</option>
+              <option :value="60">60 секунд</option>
+            </select>
+          </label>
+
+          <label v-if="startMode === 'idle'" class="field">
+            <span class="muted">Пауза в минутах (от 1 до 240)</span>
+            <input v-model.number="idleMinutes" class="input" type="number" min="1" max="240" />
+          </label>
+
+          <label v-if="startMode === 'scheduled'" class="field">
+            <span class="muted">Время запуска</span>
+            <input v-model="scheduledAt" class="input" type="datetime-local" />
+          </label>
+        </template>
 
         <p v-if="formError" class="error">{{ formError }}</p>
 
@@ -343,6 +465,47 @@ onUnmounted(() => {
 .hero {
   position: relative;
   margin-bottom: 32px;
+}
+
+.seg-row {
+  display: flex;
+  gap: 8px;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seg-btn.active {
+  border-color: var(--pink);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+select.input option {
+  background: #1a0a2e;
+}
+
+.kind {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--gradient);
+  font-size: 0.7rem;
+  font-weight: 700;
 }
 
 .eyebrow {
