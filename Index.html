@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Фокус!</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header>
+    <h1>🎯 Фокус!</h1>
+    <p class="subtitle">Трекер учёбы и концентрации</p>
+  </header>
+
+  <!-- Блок 1: добавление задачи -->
+  <section class="card">
+    <h2>Новая задача</h2>
+    <form id="task-form">
+      <input type="text" id="task-input" placeholder="Что нужно сделать?" required>
+      <select id="task-priority">
+        <option value="low">Низкий приоритет</option>
+        <option value="medium" selected>Средний приоритет</option>
+        <option value="high">Высокий приоритет</option>
+      </select>
+      <button type="submit">Добавить</button>
+    </form>
+  </section>
+
+  <!-- Блок 2: список задач -->
+  <section class="card">
+    <h2>Мои задачи</h2>
+    <ul id="task-list"></ul>
+    <p id="empty-tasks" class="empty">Пока нет задач. Добавьте первую!</p>
+  </section>
+
+    <!-- Блок 3: таймер -->
+    <section class="card">
+      <h2>Таймер концентрации</h2>
+      
+      <!-- Настройки таймера -->
+      <div class="timer-settings">
+        <label for="timer-minutes">Длительность (мин):</label>
+        <input type="number" id="timer-minutes" min="1" max="180" value="25">
+        <button id="btn-set-timer">Установить</button>
+      </div>
+  
+      <div id="timer-display">25:00</div>
+      <p id="timer-task-label">Задача не выбрана</p>
+      
+      <div class="timer-buttons">
+        <button id="btn-start">Старт</button>
+        <button id="btn-pause" disabled>Пауза</button>
+        <button id="btn-finish" disabled>Завершить</button>
+      </div>
+    </section>
+  <!-- Блок 4: статистика -->
+  <section class="card">
+    <h2>Статистика</h2>
+    <div class="stats-grid">
+      <div class="stat">
+        <span class="stat-value" id="stat-today">0 мин</span>
+        <span class="stat-label">Сегодня</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-week">0 мин</span>
+        <span class="stat-label">За неделю</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Блок 5: достижения -->
+  <section class="card">
+    <h2>Достижения</h2>
+    <p id="streak-display">🔥 Серия: 0 дней подряд</p>
+    <ul id="achievements-list"></ul>
+  </section>
+
+  <script src="script.js"></script>
+</body>
+</html>
