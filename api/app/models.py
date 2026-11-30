@@ -25,6 +25,18 @@ class Event(Base):
     event_date: Mapped[datetime] = mapped_column(DateTime)
     invite_code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(10), default="vote", server_default="vote")
+    movie_limit: Mapped[int] = mapped_column(default=3, server_default="3")
+    spin_seconds: Mapped[int] = mapped_column(default=10, server_default="10")
+    countdown_seconds: Mapped[int] = mapped_column(default=0, server_default="0")
+    wheel_mode: Mapped[str] = mapped_column(
+        String(20), default="classic", server_default="classic"
+    )
+    start_mode: Mapped[str] = mapped_column(
+        String(12), default="manual", server_default="manual"
+    )
+    idle_minutes: Mapped[int] = mapped_column(default=10, server_default="10")
+    spin_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 

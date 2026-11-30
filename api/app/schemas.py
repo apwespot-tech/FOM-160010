@@ -1,5 +1,16 @@
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
 
 class UserCreate(BaseModel):
     email: EmailStr
@@ -37,6 +48,24 @@ class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=2000)
     event_date: datetime
+    kind: Literal["vote", "wheel"] = "vote"
+    movie_limit: int = Field(default=3, ge=1, le=20)
+    spin_seconds: Literal[5, 10, 20, 30] = 10
+    countdown_seconds: Literal[0, 10, 30, 60] = 0
+    wheel_mode: Literal["classic", "elimination"] = "classic"
+    start_mode: Literal["manual", "idle", "scheduled"] = "manual"
+    idle_minutes: int = Field(default=10, ge=1, le=240)
+    scheduled_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def check_schedule(self):
+        if (
+            self.kind == "wheel"
+            and self.start_mode == "scheduled"
+            and self.scheduled_at is None
+        ):
+            raise ValueError("Укажите время запуска колеса")
+        return self
 
 
 class EventOut(BaseModel):
@@ -48,6 +77,18 @@ class EventOut(BaseModel):
     event_date: datetime
     invite_code: str
     owner_id: int
+    kind: str = "vote"
+    movie_limit: int = 3
+    spin_seconds: int = 10
+    countdown_seconds: int = 0
+    wheel_mode: str = "classic"
+    start_mode: str = "manual"
+    idle_minutes: int = 10
+    spin_at: datetime | None = None
+
+    @field_serializer("spin_at")
+    def spin_at_as_utc(self, value: datetime | None):
+        return value.replace(tzinfo=timezone.utc) if value else None
     participants_count: int = 0
 
 

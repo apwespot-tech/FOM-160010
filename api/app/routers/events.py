@@ -52,6 +52,20 @@ def create_event(
         event_date=_to_naive_utc(data.event_date),
         invite_code=_unique_code(db),
         owner_id=current_user.id,
+        kind=data.kind,
+        movie_limit=data.movie_limit,
+        spin_seconds=data.spin_seconds,
+        countdown_seconds=data.countdown_seconds,
+        wheel_mode=data.wheel_mode,
+        start_mode=data.start_mode,
+        idle_minutes=data.idle_minutes,
+        spin_at=(
+            _to_naive_utc(data.scheduled_at)
+            if data.kind == "wheel"
+            and data.start_mode == "scheduled"
+            and data.scheduled_at
+            else None
+        ),
     )
     db.add(event)
     db.flush()
