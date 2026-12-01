@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 
 import { createAccount, deleteAccount, fetchAccounts, updateAccount } from "../services/accountsApi";
 import { ApiError } from "../services/apiClient";
-import { queryKeys } from "../services/queryKeys";
+import { accountDependentKeys, queryKeys, refreshQueries } from "../services/queryKeys";
 import type { AccountUpdateInput } from "../types/ledger";
 
 interface AccountChanges {
@@ -22,7 +22,7 @@ export function useAccountMutations() {
 
     // Мутация ждёт обновления списка, поэтому новые балансы видны сразу после закрытия диалога
     async function refreshAccounts(): Promise<void> {
-        await queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+        await refreshQueries(queryClient, accountDependentKeys);
     }
 
     // Ответ 404 значит, что счёт уже удалили в другой вкладке: список обновляется, как обещает docs/api.md

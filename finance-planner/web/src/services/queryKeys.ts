@@ -5,13 +5,17 @@ export const queryKeys = {
     accounts: ["accounts"] as const,
     budgets: ["budgets"] as const,
     categories: ["categories"] as const,
+    goals: ["goals"] as const,
     operations: ["operations"] as const,
 };
 
 type QueryKey = readonly string[];
 
 // Операции и переводы меняют историю и балансы счетов, а вместе с ними всё, что из них считается
-export const ledgerDependentKeys: readonly QueryKey[] = [queryKeys.operations, queryKeys.accounts, queryKeys.budgets];
+export const ledgerDependentKeys: readonly QueryKey[] = [queryKeys.operations, queryKeys.accounts, queryKeys.budgets, queryKeys.goals];
+
+// Начальный остаток счёта меняет его баланс, а значит и прогресс привязанной к нему цели
+export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals];
 
 // Удаление категории уносит её бюджеты, а новое название видно в истории операций
 export const categoryDependentKeys: readonly QueryKey[] = [queryKeys.categories, queryKeys.budgets];

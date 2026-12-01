@@ -7,8 +7,10 @@ from django.db import models
 from django.db.models import BooleanField, ExpressionWrapper, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
-from ledger.models import build_money_field, Category, MONEY_DECIMAL_PLACES, MONEY_MAX_DIGITS, Operation, OperationKind
+from ledger.models import Account, build_money_field, Category, MONEY_DECIMAL_PLACES, MONEY_MAX_DIGITS, Operation, OperationKind
 from planning.months import next_month_start
+
+GOAL_NAME_MAX_LENGTH = 100
 
 
 class BudgetQuerySet(models.QuerySet):
@@ -62,3 +64,49 @@ class Budget(models.Model):
     def __str__(self) -> str:
         return f"{self.month:%Y-%m} {self.limit_amount}"
 
+
+class GoalQuerySet(models.QuerySet):
+    def for_user(self, user: AbstractBaseUser) -> GoalQuerySet:
+        return self.filter(user=user)
+
+    def with_current_amount(self) -> GoalQuerySet:
+        # Накопленное по цели со счётом равно балансу этого счёта и считается тем же агрегатом, что на странице счетов.
+        # У цели без счёта подзапрос пуст, и берётся сумма, которую пользователь ведёт вручную
+        account_balance = Account.objects.filter(id=OuterRef("account_id")).with_balance().values("balance")
+        current_amount = Coalesce(Subquery(account_balance, output_field=build_money_field()), F("saved_amount"))
+
+        return self.annotate(current_amount=current_amount)
+
+
+class Goal(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="goals", verbose_name="владелец")
+    name = models.CharField("название", max_length=GOAL_NAME_MAX_LENGTH)
+    target_amount = models.DecimalField("целевая сумма", max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES)
+    deadline = models.DateField("срок")
+
+    # Баланс счёта нельзя поделить между целями, поэтому к счёту привязана не больше чем одна цель
+    account = models.OneToOneField(
+        Account,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="goal",
+        verbose_name="счёт",
+    )
+
+    saved_amount = models.DecimalField("накоплено вручную", max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES, default=Decimal("0"))
+    created_at = models.DateTimeField("создана", auto_now_add=True)
+
+    objects = GoalQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "цель"
+        verbose_name_plural = "цели"
+
+        constraints = [
+            models.CheckConstraint(condition=Q(target_amount__gt=0), name="planning_goal_target_positive"),
+            models.CheckConstraint(condition=Q(saved_amount__gte=0), name="planning_goal_saved_not_negative"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
