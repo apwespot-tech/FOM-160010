@@ -4,7 +4,9 @@ import type { TooltipItem } from "chart.js";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
 import type { ExpenseSlice } from "../types/planning";
-import { formatMoney } from "../utils/money";
+import { COLUMN_GROUPING_DIGITS, formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { choosePluralForm } from "../utils/plurals";
+import type { PluralForms } from "../utils/plurals";
 
 interface LegendRow extends ExpenseSlice {
     colorVariable: string;
@@ -28,8 +30,17 @@ const SERIES_COLOR_VARIABLES = [
 ];
 const OTHER_COLOR_VARIABLE = "--color-chart-other";
 const SURFACE_COLOR_VARIABLE = "--color-surface";
+const RAISED_SURFACE_VARIABLE = "--color-surface-raised";
+const BORDER_COLOR_VARIABLE = "--color-border";
+const TEXT_COLOR_VARIABLE = "--color-text";
+const FONT_FAMILY_VARIABLE = "--font-family-base";
 const SLICE_GAP_PX = 2;
 const CUTOUT = "58%";
+const TOOLTIP_BORDER_WIDTH_PX = 1;
+const TOOLTIP_CORNER_RADIUS_PX = 8;
+const TOOLTIP_PADDING_PX = 8;
+// Дательный падеж после «по»: «по 1 категории», «по 2 категориям», «по 5 категориям»
+const CATEGORY_DATIVE_FORMS: PluralForms = ["категории", "категориям", "категориям"];
 
 const props = defineProps<{
     slices: ExpenseSlice[];
@@ -42,9 +53,14 @@ const legendRows = computed<LegendRow[]>(() =>
     props.slices.map((slice, index) => ({ ...slice, colorVariable: SERIES_COLOR_VARIABLES[index] ?? OTHER_COLOR_VARIABLE })),
 );
 
-const chartLabel = computed(() => `Структура расходов по ${legendRows.value.length} категориям. Суммы перечислены в списке рядом`);
+const chartLabel = computed(() => {
+    const categoryCount = legendRows.value.length;
+    const categoryWord = choosePluralForm(categoryCount, CATEGORY_DATIVE_FORMS);
 
-function readCssColor(variableName: string): string {
+    return `Структура расходов по ${categoryCount}${NON_BREAKING_SPACE}${categoryWord}. Суммы перечислены в списке рядом`;
+});
+
+function readCssVariable(variableName: string): string {
     return getComputedStyle(document.documentElement).getPropertyValue(variableName).trim();
 }
 
@@ -56,16 +72,22 @@ function formatSliceAmount(slice: ExpenseSlice): string {
     return formatMoney(slice.amount, CHART_CURRENCY);
 }
 
+// Суммы в списке стоят столбцом, поэтому разряды делятся и у четырёхзначных: так они встают друг под другом
+function formatLegendAmount(row: LegendRow): string {
+    return formatMoney(row.amount, CHART_CURRENCY, { groupingDigits: COLUMN_GROUPING_DIGITS });
+}
+
+// Заголовок подсказки Chart.js уже называет категорию, поэтому в строке под ним только сумма
 function describeTooltip(context: TooltipItem<"doughnut">): string {
     const slice = props.slices[context.dataIndex];
 
-    return slice === undefined ? "" : `${slice.name}: ${formatSliceAmount(slice)}`;
+    return slice === undefined ? "" : formatSliceAmount(slice);
 }
 
 // Размер сектора нужен только для рисунка, поэтому строка суммы переводится в число здесь, а на экран идут строки с сервера
 function buildDataset(): { data: number[]; colors: string[] } {
     const data = legendRows.value.map((row) => Number(row.amount));
-    const colors = legendRows.value.map((row) => readCssColor(row.colorVariable));
+    const colors = legendRows.value.map((row) => readCssVariable(row.colorVariable));
 
     return { data, colors };
 }
@@ -77,13 +99,23 @@ function drawChart(): void {
 
     const { data, colors } = buildDataset();
     const labels = legendRows.value.map((row) => row.name);
+    const surfaceColor = readCssVariable(SURFACE_COLOR_VARIABLE);
+    const textColor = readCssVariable(TEXT_COLOR_VARIABLE);
+    const tooltipFont = { family: readCssVariable(FONT_FAMILY_VARIABLE) };
+
+    // При наведении сектор остаётся своего цвета: Chart.js иначе затемнил бы его сам, мимо палитры
+    const dataset = {
+        data,
+        backgroundColor: colors,
+        hoverBackgroundColor: colors,
+        borderColor: surfaceColor,
+        hoverBorderColor: surfaceColor,
+        borderWidth: SLICE_GAP_PX,
+    };
 
     chart = new Chart(canvas.value, {
         type: "doughnut",
-        data: {
-            labels,
-            datasets: [{ data, backgroundColor: colors, borderColor: readCssColor(SURFACE_COLOR_VARIABLE), borderWidth: SLICE_GAP_PX }],
-        },
+        data: { labels, datasets: [dataset] },
         options: {
             // Данные на графике обновляются без анимации, а при prefers-reduced-motion анимации нет тем более
             animation: false,
@@ -92,7 +124,19 @@ function drawChart(): void {
             responsive: true,
             plugins: {
                 legend: { display: false },
-                tooltip: { callbacks: { label: describeTooltip } },
+                // Подсказка рисуется на холсте и CSS страницы не видит, поэтому цвета и шрифт Inter ей передаются из переменных
+                tooltip: {
+                    backgroundColor: readCssVariable(RAISED_SURFACE_VARIABLE),
+                    borderColor: readCssVariable(BORDER_COLOR_VARIABLE),
+                    borderWidth: TOOLTIP_BORDER_WIDTH_PX,
+                    titleColor: textColor,
+                    bodyColor: textColor,
+                    titleFont: tooltipFont,
+                    bodyFont: tooltipFont,
+                    cornerRadius: TOOLTIP_CORNER_RADIUS_PX,
+                    padding: TOOLTIP_PADDING_PX,
+                    callbacks: { label: describeTooltip },
+                },
             },
         },
     });
@@ -111,6 +155,7 @@ function updateChart(): void {
     chart.data.labels = legendRows.value.map((row) => row.name);
     dataset.data = data;
     dataset.backgroundColor = colors;
+    dataset.hoverBackgroundColor = colors;
     chart.update("none");
 }
 
@@ -134,7 +179,7 @@ onUnmounted(() => {
             <li v-for="row in legendRows" :key="row.categoryId" class="expense-chart__row">
                 <span class="expense-chart__swatch" :style="readSwatchStyle(row)" aria-hidden="true" />
                 <span class="expense-chart__name" :title="row.name">{{ row.name }}</span>
-                <span class="expense-chart__amount money">{{ formatSliceAmount(row) }}</span>
+                <span class="expense-chart__amount money">{{ formatLegendAmount(row) }}</span>
             </li>
         </ul>
     </div>

@@ -350,7 +350,11 @@ def transfer_money(
         to_account = accounts_by_id.get(to_account_id)
         is_same_account = from_account_id == to_account_id
         field_errors = check_transfer_accounts(from_account, to_account, is_same_account)
-        field_errors.extend(check_transfer_amounts(amount_out, amount_in))
+
+        # Суммы сверяются только у проверенных счетов в одной валюте: иначе к ошибке валюты добавилась бы противоречащая ей
+        if not field_errors:
+            field_errors.extend(check_transfer_amounts(amount_out, amount_in))
+
         field_errors.extend(check_operation_date(user, transfer_date))
         raise_if_errors(field_errors)
 

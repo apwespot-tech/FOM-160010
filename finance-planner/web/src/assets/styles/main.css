@@ -137,6 +137,11 @@ a:focus-visible {
     letter-spacing: -0.01em;
 }
 
+/* Заголовок получает фокус только из кода, после удаления карточки или строки, поэтому рамка фокуса ему не нужна */
+.page-heading__title:focus {
+    outline: none;
+}
+
 .page-heading__actions {
     display: flex;
     flex-wrap: wrap;

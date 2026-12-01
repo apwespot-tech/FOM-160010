@@ -1,8 +1,10 @@
 from datetime import date
 from decimal import Decimal
 from io import StringIO
+from unittest import mock
 
 from django.core.management import call_command
+from django.db import IntegrityError
 import pytest
 
 from ledger.models import Account, Category, Operation, RecurringRule
@@ -15,6 +17,7 @@ from users.models import User
 pytestmark = pytest.mark.django_db
 
 NOVEMBER_21 = date(2026, 11, 21)
+MARCH_1_2028 = date(2028, 3, 1)
 
 
 @pytest.fixture
@@ -63,7 +66,7 @@ def test_income_rule_creates_income(card_account: Account, salary: Category) -> 
 def test_rule_on_31st_follows_month_ends_and_leap_day(card_account: Account, housing: Category) -> None:
     rule = make_rule(card_account, housing, day=31, start_date=date(2027, 12, 1), next_date=date(2027, 12, 31))
 
-    with frozen_at(at_noon(date(2028, 3, 1))):
+    with frozen_at(at_noon(MARCH_1_2028)):
         apply_due_rules()
 
     rule.refresh_from_db()
@@ -119,10 +122,92 @@ def test_failure_of_one_rule_does_not_stop_others(
 
     broken_rule.refresh_from_db()
 
-    assert (result.rule_count, result.operation_count, result.failed_count) == (2, 1, 1)
+    assert (result.checked_count, result.operation_count, result.failed_count) == (2, 1, 1)
     assert broken_rule.next_date == date(2026, 11, 5)
     assert read_planned_dates(broken_rule) == []
     assert read_planned_dates(healthy_rule) == [date(2026, 11, 5)]
+
+
+def test_already_charged_date_is_skipped_after_manual_rollback(card_account: Account, housing: Category) -> None:
+    # Параллельные запуски разводит блокировка строки правила, а ключ «правило и плановая дата» страхует от ручной правки:
+    # next_date вернули назад, уже начисленная дата второй раз не начисляется, и правило идёт дальше без ошибки
+    rule = make_rule(card_account, housing, next_date=date(2026, 11, 5))
+
+    with frozen_at(at_noon(NOVEMBER_21)):
+        apply_due_rules()
+        RecurringRule.objects.filter(id=rule.id).update(next_date=date(2026, 11, 5))
+        repeated_run = apply_due_rules()
+
+    rule.refresh_from_db()
+
+    assert (repeated_run.operation_count, repeated_run.failed_count) == (0, 0)
+    assert read_planned_dates(rule) == [date(2026, 11, 5)]
+    assert rule.next_date == date(2026, 12, 5)
+
+
+def test_rule_of_archived_account_is_disabled_instead_of_applied(card_account: Account, housing: Category) -> None:
+    # Включённое правило на архивном счёте может остаться только после правки базы вручную: планировщик его выключает
+    rule = make_rule(card_account, housing, next_date=date(2026, 11, 5))
+    Account.objects.filter(id=card_account.id).update(is_archived=True)
+
+    with frozen_at(at_noon(NOVEMBER_21)):
+        result = apply_due_rules()
+
+    rule.refresh_from_db()
+
+    assert result.operation_count == 0
+    assert rule.is_active is False
+    assert read_planned_dates(rule) == []
+
+
+def test_run_stops_between_rules_on_request(card_account: Account, housing: Category, salary: Category) -> None:
+    first_rule = make_rule(card_account, housing, next_date=date(2026, 11, 5))
+    second_rule = make_rule(card_account, salary, name="Зарплата", next_date=date(2026, 11, 5))
+    stop_answers = [False, True]
+
+    with frozen_at(at_noon(NOVEMBER_21)):
+        result = apply_due_rules(should_stop=lambda: stop_answers.pop(0))
+
+    assert (result.checked_count, result.operation_count, result.is_interrupted) == (1, 1, True)
+    assert read_planned_dates(first_rule) == [date(2026, 11, 5)]
+    assert read_planned_dates(second_rule) == []
+
+
+def test_update_rule_reports_a_category_deleted_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+    user: User,
+    card_account: Account,
+    housing: Category,
+) -> None:
+    # Внешний ключ проверяется при фиксации: категорию удалили в другой вкладке, пока правка правила шла
+    rule = make_rule(card_account, housing)
+    repairs = Category.objects.create(user=user, name="Ремонт", kind="expense")
+
+    def delete_category_then_fail(*arguments: object) -> RecurringRule:
+        Category.objects.filter(id=repairs.id).delete()
+
+        raise IntegrityError("deferred foreign key violation")
+
+    monkeypatch.setattr(services, "change_rule", delete_category_then_fail)
+
+    with pytest.raises(services.RecurringRuleError) as raised:
+        services.update_rule(user, rule.id, {"category_id": repairs.id})
+
+    assert raised.value.field_errors == [("category_id", "Категория не найдена")]
+
+
+def test_update_rule_raises_an_integrity_error_it_cannot_explain(
+    monkeypatch: pytest.MonkeyPatch,
+    user: User,
+    card_account: Account,
+    housing: Category,
+) -> None:
+    rule = make_rule(card_account, housing)
+    unexpected_error = IntegrityError("check violation")
+    monkeypatch.setattr(services, "change_rule", mock.Mock(side_effect=unexpected_error))
+
+    with pytest.raises(IntegrityError):
+        services.update_rule(user, rule.id, {"amount": Decimal("100.00")})
 
 
 def test_inactive_rule_is_not_applied(card_account: Account, housing: Category) -> None:
@@ -133,7 +218,7 @@ def test_inactive_rule_is_not_applied(card_account: Account, housing: Category) 
 
     rule.refresh_from_db()
 
-    assert result.rule_count == 0
+    assert result.checked_count == 0
     assert read_planned_dates(rule) == []
     assert rule.next_date == date(2026, 11, 5)
 
@@ -157,4 +242,4 @@ def test_apply_command_reports_the_run(card_account: Account, housing: Category)
     with frozen_at(at_noon(NOVEMBER_21)):
         call_command("apply_recurring_rules", stdout=output)
 
-    assert "Правил к применению: 1, создано операций: 1, с ошибкой: 0" in output.getvalue()
+    assert "Проверено правил: 1, создано операций: 1, с ошибкой: 0" in output.getvalue()

@@ -6,7 +6,7 @@ import { computed, toRef } from "vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Budget } from "../types/planning";
 import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
-import { calculateShare } from "../utils/progress";
+import { calculatePercent, calculateShare } from "../utils/progress";
 
 // Лимиты бюджетов API отдаёт в рублях
 const BUDGET_CURRENCY = "RUB";
@@ -28,7 +28,9 @@ const spentText = computed(() => formatMoney(props.budget.spentAmount, BUDGET_CU
 const remainingText = computed(() => formatMoney(props.budget.remainingAmount, BUDGET_CURRENCY));
 // При превышении остаток отрицательный, а в подписи нужна сумма превышения без знака
 const excessText = computed(() => formatMoney(props.budget.remainingAmount.replace("-", ""), BUDGET_CURRENCY));
-const progressLabel = computed(() => `Потрачено ${share.value}${NON_BREAKING_SPACE}% лимита`);
+// Полоса не шире ста процентов, а подпись для экранного диктора называет настоящую долю, в том числе при превышении
+const spentPercent = computed(() => calculatePercent(props.budget.spentAmount, props.budget.limitAmount));
+const progressLabel = computed(() => `Потрачено ${spentPercent.value}${NON_BREAKING_SPACE}% лимита`);
 const editLabel = computed(() => `Изменить бюджет «${props.categoryName}»`);
 const removeLabel = computed(() => `Удалить бюджет «${props.categoryName}»`);
 const cardClasses = computed(() => ({ "budget-card--exceeded": props.budget.isExceeded }));
@@ -48,7 +50,7 @@ function requestRemoval(): void {
         <header class="budget-card__header">
             <h3 class="budget-card__name" :title="categoryName">{{ categoryName }}</h3>
             <p class="budget-card__limit">
-                <span class="visually-hidden">Лимит</span>
+                <span class="budget-card__limit-label">Лимит</span>
                 <span class="money">{{ limitText }}</span>
             </p>
         </header>
@@ -119,6 +121,11 @@ function requestRemoval(): void {
     flex-shrink: 0;
     color: var(--color-text-secondary);
     font-weight: 600;
+}
+
+.budget-card__limit-label {
+    margin-right: 0.375rem;
+    font-weight: 400;
 }
 
 .budget-card__bar {

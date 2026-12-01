@@ -26,7 +26,8 @@ export const ledgerDependentKeys: readonly QueryKey[] = [
 // Перенос счёта в архив выключает его периодические правила
 export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals, queryKeys.summary, queryKeys.rules];
 
-// Удаление категории уносит её бюджеты, а новое название видно в истории операций и в сводке
+// Удаление категории уносит её бюджеты, а новое название приходит в сводке. Таблица операций берёт названия из списка
+// категорий, поэтому сами операции перезапрашивать не нужно
 export const categoryDependentKeys: readonly QueryKey[] = [queryKeys.categories, queryKeys.budgets, queryKeys.summary];
 
 export async function refreshQueries(queryClient: QueryClient, keys: readonly QueryKey[]): Promise<void> {

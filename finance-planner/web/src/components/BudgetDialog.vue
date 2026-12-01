@@ -16,8 +16,8 @@ import type { Category } from "../types/ledger";
 import type { Budget } from "../types/planning";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
-import { formatMonthName } from "../utils/months";
-import { isZeroAmount, normalizeAmountInput } from "../utils/money";
+import { formatMonthNameInText } from "../utils/months";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface BudgetForm {
     categoryId: number | null;
@@ -27,7 +27,9 @@ interface BudgetForm {
 const CATEGORY_INPUT_ID = "budget-category";
 const CATEGORY_LABEL_ID = buildLabelId(CATEGORY_INPUT_ID);
 const LIMIT_INPUT_ID = "budget-limit";
-const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 20000";
+const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 20${NON_BREAKING_SPACE}000`;
+const CREATE_FIELD_NAMES = ["category_id", "limit_amount"];
+const EDIT_FIELD_NAMES = ["limit_amount"];
 const AMOUNT_NOT_POSITIVE_TEXT = "Лимит должен быть больше нуля";
 const MISSING_NAME = "нет данных";
 
@@ -42,7 +44,7 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useBudgetMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
 
 const form = reactive<BudgetForm>({
     categoryId: null,
@@ -52,12 +54,12 @@ const form = reactive<BudgetForm>({
 const formError = ref("");
 
 const isEditing = computed(() => props.budget !== null);
-const header = computed(() => (isEditing.value ? "Изменить лимит" : "Новый бюджет"));
+const header = computed(() => (isEditing.value ? "Изменить бюджет" : "Новый бюджет"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
 const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
-const monthName = computed(() => formatMonthName(props.month));
+const monthName = computed(() => formatMonthNameInText(props.month));
 const limitDescription = computed(() => describeInput(LIMIT_INPUT_ID, "limit_amount", { isRequired: true }));
 
 // Бюджет заводится по категории расходов, у которой в этом месяце бюджета ещё нет: повтор сервер всё равно отклонит
@@ -125,15 +127,19 @@ function close(): void {
 }
 
 function showSaveError(error: unknown): void {
-    const hasServerFieldErrors = error instanceof ApiError && Object.keys(error.fieldErrors).length > 0;
+    const shownFieldNames = isEditing.value ? EDIT_FIELD_NAMES : CREATE_FIELD_NAMES;
+    const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
-    if (hasServerFieldErrors) {
-        replaceFieldErrors(error.fieldErrors);
+    if (hiddenMessages.length > 0) {
+        formError.value = hiddenMessages.join(". ");
 
         return;
     }
 
-    formError.value = describeError(error);
+    if (!hasFieldErrors()) {
+        formError.value = describeError(error);
+    }
 }
 
 async function saveBudget(limitAmount: string): Promise<void> {
@@ -156,7 +162,7 @@ async function saveBudget(limitAmount: string): Promise<void> {
     }
 
     await updateMutation.mutateAsync({ budgetId: budget.id, limitAmount });
-    notifySuccess("Лимит сохранён");
+    notifySuccess("Бюджет сохранён");
 }
 
 async function save(): Promise<void> {

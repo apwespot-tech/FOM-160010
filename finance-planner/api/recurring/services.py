@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -15,6 +16,7 @@ from ledger.services import (
     FieldErrors,
     find_own_account,
     find_visible_category,
+    lock_own_accounts,
 )
 from recurring.schedule import find_first_plan_date, find_next_plan_date
 from users.models import User
@@ -29,6 +31,7 @@ FIELDS_APPLIED_BEFORE_CHANGE = ("name", "account_id", "category_id", "amount", "
 
 WEEK_DAY_MESSAGE = "День недели от 1 до 7, где 1 значит понедельник"
 END_BEFORE_START_MESSAGE = "Конец срока не может быть раньше начала"
+NO_PLAN_DATES_MESSAGE = "В сроке правила нет ни одной плановой даты, начиная с сегодняшнего дня"
 RULE_CATEGORY_KIND_MESSAGE = "Категорию правила можно сменить только на категорию того же вида"
 
 
@@ -48,9 +51,10 @@ class RuleNotFoundError(Exception):
 
 @dataclass(frozen=True)
 class RuleRunResult:
-    rule_count: int
+    checked_count: int
     operation_count: int
     failed_count: int
+    is_interrupted: bool = False
 
 
 def raise_if_errors(field_errors: FieldErrors) -> None:
@@ -58,12 +62,19 @@ def raise_if_errors(field_errors: FieldErrors) -> None:
         raise RecurringRuleError(field_errors)
 
 
+def is_past_end(plan_date: date, end_date: date | None) -> bool:
+    return end_date is not None and plan_date > end_date
+
+
 def is_rule_finished(rule: RecurringRule) -> bool:
-    return rule.end_date is not None and rule.next_date > rule.end_date
+    return is_past_end(rule.next_date, rule.end_date)
 
 
+# На архивный счёт правило не начисляет ни в каком запросе: включённое правило на нём остаётся только после правки базы вручную
 def is_rule_due(rule: RecurringRule, today: date) -> bool:
-    return rule.is_active and rule.next_date <= today and not is_rule_finished(rule)
+    is_waiting = rule.is_active and not is_rule_finished(rule)
+
+    return is_waiting and rule.next_date <= today and not rule.account.is_archived
 
 
 def describe_rule(rule: RecurringRule) -> dict[str, object]:
@@ -110,7 +121,9 @@ def create_rule_operation(rule: RecurringRule, planned_date: date) -> bool:
                 planned_date=planned_date,
             )
     except IntegrityError as error:
-        # Эту дату уже начислил параллельный запуск, второй раз она не начисляется
+        # Параллельные запуски выстраивает в очередь блокировка строки правила, и второй видит уже сдвинутую next_date.
+        # Сюда доходит дата, которую уже начислили, а next_date потом вернули назад вручную или из-за ошибки в коде.
+        # Второй раз она не начисляется, и правило идёт дальше
         if is_duplicate_plan_date(error):
             return False
 
@@ -133,11 +146,23 @@ def apply_due_dates(rule: RecurringRule, today: date) -> int:
     return created_count
 
 
-def lock_rule(rule_id: int) -> RecurringRule | None:
+def lock_rule(rule_id: int, owner: User | None = None) -> RecurringRule | None:
     # Блокируется только строка правила: счёт, категория и владелец читаются тем же запросом без блокировки
-    rules = RecurringRule.objects.select_for_update(of=("self",)).select_related("user", "account", "category")
+    rules = RecurringRule.objects.select_for_update(of=("self",)).select_related("user", "account", "category").filter(id=rule_id)
 
-    return rules.filter(id=rule_id).first()
+    # Запрос из API ищет правило среди своих, иначе чужое правило оставалось бы заблокированным до ответа 404
+    if owner is not None:
+        rules = rules.filter(user=owner)
+
+    return rules.first()
+
+
+def disable_rule_of_archived_account(rule: RecurringRule) -> None:
+    # Перенос счёта в архив выключает его правила. Если правило всё же осталось включённым, например после правки базы вручную,
+    # планировщик выключает его сам и не пишет операции на архивный счёт
+    rule.is_active = False
+    rule.save(update_fields=["is_active"])
+    logger.warning("Правило %s выключено: его счёт в архиве", rule.id)
 
 
 def apply_rule(rule_id: int) -> int:
@@ -148,8 +173,17 @@ def apply_rule(rule_id: int) -> int:
         if rule is None:
             return 0
 
+        if rule.is_active and rule.account.is_archived:
+            disable_rule_of_archived_account(rule)
+
+            return 0
+
+        previous_next_date = rule.next_date
         created_count = apply_due_dates(rule, rule.user.get_today())
-        rule.save(update_fields=["next_date"])
+
+        # Правило из списка кандидатов, чья дата у владельца ещё не наступила, не меняется, и пустой UPDATE не нужен
+        if rule.next_date != previous_next_date:
+            rule.save(update_fields=["next_date"])
 
     return created_count
 
@@ -162,12 +196,24 @@ def list_due_rule_ids() -> list[int]:
     return list(due_rules.values_list("id", flat=True))
 
 
-def apply_due_rules() -> RuleRunResult:
+def apply_due_rules(should_stop: Callable[[], bool] | None = None) -> RuleRunResult:
+    # Кандидаты отобраны по самому восточному поясу, поэтому проверенных правил бывает больше, чем применённых
     rule_ids = list_due_rule_ids()
+    checked_count = 0
     operation_count = 0
     failed_count = 0
+    is_interrupted = False
 
     for rule_id in rule_ids:
+        # Остановка проверяется между правилами: у каждого правила своя транзакция, и прерванный прогон ничего не оставляет
+        # наполовину. Остальные правила применятся при следующем запуске
+        if should_stop is not None and should_stop():
+            is_interrupted = True
+
+            break
+
+        checked_count += 1
+
         # Ошибка одного правила пишется в журнал и не мешает остальным. Его next_date откатывается вместе с транзакцией,
         # и правило применится при следующем запуске
         try:
@@ -176,7 +222,7 @@ def apply_due_rules() -> RuleRunResult:
             logger.exception("Правило %s не применилось и будет применено при следующем запуске", rule_id)
             failed_count += 1
 
-    return RuleRunResult(rule_count=len(rule_ids), operation_count=operation_count, failed_count=failed_count)
+    return RuleRunResult(checked_count=checked_count, operation_count=operation_count, failed_count=failed_count, is_interrupted=is_interrupted)
 
 
 def check_rule_category(category: Category | None) -> FieldErrors:
@@ -224,8 +270,17 @@ def create_rule(
     today = user.get_today()
     next_date = find_first_plan_date(frequency, day, max(start_date, today))
 
+    # Правило, в сроке которого не осталось ни одной плановой даты, ничего бы не начислило
+    if is_past_end(next_date, end_date):
+        raise RecurringRuleError([("end_date", NO_PLAN_DATES_MESSAGE)])
+
     try:
         with transaction.atomic():
+            # Строка счёта блокируется до записи правила. Перенос этого счёта в архив в другой вкладке ждёт фиксации
+            # и затем выключает и новое правило, а если архив успел раньше, правило не создаётся
+            locked_account = lock_own_accounts(user, {account_id}).get(account_id)
+            raise_if_errors(check_selected_account(locked_account))
+
             rule = RecurringRule.objects.create(
                 user_id=account.user_id,
                 name=name,
@@ -304,37 +359,42 @@ def is_end_extended(old_end_date: date | None, new_end_date: date | None) -> boo
     return new_end_date is None or new_end_date > old_end_date
 
 
-def is_account_archived_after(user: User, rule: RecurringRule, changes: dict[str, object]) -> bool:
-    new_account_id = changes.get("account_id", rule.account_id)
+def lock_target_account(user: User, account_id: int, is_enabling: bool) -> None:
+    # Счёт блокируется, когда правило включается или переходит на другой счёт. Перенос этого счёта в архив в другой вкладке
+    # ждёт фиксации и затем выключает правило, а если архив успел раньше, правило видит его здесь. Включённое правило на прежнем
+    # счёте счёт не блокирует: архив и так выключит его после фиксации, а встречные блокировки привели бы к взаимной блокировке
+    locked_account = lock_own_accounts(user, {account_id}).get(account_id)
 
-    if new_account_id == rule.account_id:
-        return rule.account.is_archived
+    if is_enabling and locked_account is not None and locked_account.is_archived:
+        raise RuleAccountArchivedError
 
-    new_account = find_own_account(user, new_account_id)
-
-    return new_account is not None and new_account.is_archived
+    raise_if_errors(check_selected_account(locked_account))
 
 
-def update_rule(user: User, rule_id: int, changes: dict[str, object]) -> RecurringRule:
+def change_rule(user: User, rule_id: int, changes: dict[str, object]) -> RecurringRule:
     with transaction.atomic():
-        rule = lock_rule(rule_id)
+        rule = lock_rule(rule_id, owner=user)
 
-        if rule is None or rule.user_id != user.id:
+        if rule is None:
             raise RuleNotFoundError
 
         raise_if_errors(check_rule_changes(user, rule, changes))
 
         today = user.get_today()
+        new_account_id = changes.get("account_id", rule.account_id)
         will_be_active = changes.get("is_active", rule.is_active)
         is_enabling = will_be_active and not rule.is_active
+        is_account_changing = new_account_id != rule.account_id
         is_extending = "end_date" in changes and is_end_extended(rule.end_date, changes["end_date"])
         has_value_changes = any(field_name in changes for field_name in FIELDS_APPLIED_BEFORE_CHANGE)
-
-        if is_enabling and is_account_archived_after(user, rule, changes):
-            raise RuleAccountArchivedError
-
+        needs_account_lock = will_be_active and (is_enabling or is_account_changing)
         # Выключение наступившие даты не применяет, даже если тот же запрос меняет другие поля
-        if rule.is_active and will_be_active and has_value_changes:
+        should_apply_old_values = rule.is_active and will_be_active and has_value_changes
+
+        if needs_account_lock:
+            lock_target_account(user, new_account_id, is_enabling)
+
+        if should_apply_old_values:
             apply_due_dates(rule, today)
 
         for field_name, value in changes.items():
@@ -353,3 +413,40 @@ def update_rule(user: User, rule_id: int, changes: dict[str, object]) -> Recurri
         rule.save()
 
     return rule
+
+
+def recheck_changed_references(user: User, rule_id: int, changes: dict[str, object]) -> FieldErrors:
+    # Транзакция откатилась, и правило в базе прежнее: заново проверяются только значения, которые запрос менял
+    rule = RecurringRule.objects.for_user(user).filter(id=rule_id).first()
+
+    if rule is None:
+        return []
+
+    return check_rule_changes(user, rule, changes)
+
+
+def update_rule(user: User, rule_id: int, changes: dict[str, object]) -> RecurringRule:
+    try:
+        return change_rule(user, rule_id, changes)
+    except IntegrityError as error:
+        # Внешний ключ проверяется при фиксации транзакции: новую категорию могли удалить между проверкой и записью
+        reference_errors = recheck_changed_references(user, rule_id, changes)
+
+        if reference_errors:
+            raise RecurringRuleError(reference_errors) from error
+
+        raise
+
+
+def delete_rule(user: User, rule_id: int) -> None:
+    # Правило блокируется до удаления. Прогон планировщика или правка в другой вкладке либо успевают записать операцию раньше,
+    # и Django отвязывает и её, либо ждут фиксации и потом правила уже не находят. Иначе операция, вставленная между отвязкой
+    # и удалением, нарушила бы внешний ключ при фиксации, и ответ был бы 500
+    with transaction.atomic():
+        rule = lock_rule(rule_id, owner=user)
+
+        if rule is None:
+            raise RuleNotFoundError
+
+        # Django отвязывает операции правила в той же транзакции: они остаются в истории без ссылки на правило
+        rule.delete()

@@ -17,6 +17,7 @@ import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { useOperationMutations, useOperationsQuery } from "../composables/useOperations";
+import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { useTransferMutations } from "../composables/useTransfers";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
@@ -39,6 +40,7 @@ const MIN_TRANSFER_ACCOUNT_COUNT = 2;
 const SENTENCE_MONEY_FORMAT: MoneyFormatOptions = { groupingDigits: DEFAULT_GROUPING_DIGITS };
 // Справку о счетах в архиве диктор читает при каждом открытии страницы, поэтому она не прерывает его, а ждёт паузы
 const POLITE_NOTICE_PASS_THROUGH = { root: { role: "status", "aria-live": "polite" } };
+const PAGE_HEADING_REF = "pageHeading";
 
 function createEmptyFilters(): OperationFilterValues {
     return {
@@ -59,6 +61,7 @@ const { deleteMutation } = useOperationMutations();
 const { deleteMutation: deleteTransferMutation } = useTransferMutations();
 const { busyIds: busyOperationIds, markBusy, releaseBusy } = useBusyIds();
 const { busyIds: busyTransferIds, markBusy: markTransferBusy, releaseBusy: releaseTransferBusy } = useBusyIds();
+const { focusHeading } = usePageHeadingFocus(PAGE_HEADING_REF);
 
 const filters = ref<OperationFilterValues>(createEmptyFilters());
 const page = ref(FIRST_PAGE);
@@ -181,6 +184,7 @@ async function removeOperation(operation: Operation): Promise<void> {
     try {
         await deleteMutation.mutateAsync(operation.id);
         notifySuccess("Операция удалена");
+        focusHeading();
     } catch (removalError) {
         notifyError(removalError);
     } finally {
@@ -208,6 +212,7 @@ async function removeTransfer(transferId: number): Promise<void> {
     try {
         await deleteTransferMutation.mutateAsync(transferId);
         notifySuccess("Перевод удалён");
+        focusHeading();
     } catch (removalError) {
         notifyError(removalError);
     } finally {
@@ -240,7 +245,7 @@ function confirmTransferRemoval(operation: Operation): void {
 <template>
     <div class="operations-page">
         <header class="page-heading">
-            <h1 class="page-heading__title">Операции</h1>
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Операции</h1>
             <div class="page-heading__actions">
                 <Button label="Добавить операцию" :disabled="!hasActiveAccounts" @click="openCreateDialog" />
                 <Button

@@ -31,6 +31,10 @@ NULL_CHARACTER = "\x00"
 AMOUNT_FORMAT_MESSAGE = "Сумма записывается строкой вида 1250.50"
 SIGNED_AMOUNT_FORMAT_MESSAGE = "Сумма записывается строкой вида 1250.50 или -1250.50"
 DATE_FORMAT_MESSAGE = "Дата записывается строкой вида 2026-11-18"
+MIN_YEAR = 1900
+MAX_YEAR = 2999
+YEAR_LENGTH = 4
+YEAR_RANGE_MESSAGE = f"Год должен быть от {MIN_YEAR} до {MAX_YEAR}"
 CURRENCY_FORMAT_MESSAGE = "Код валюты записывается тремя заглавными латинскими буквами"
 TEXT_CHARACTER_MESSAGE = "Текст содержит недопустимый знак"
 PERIOD_ORDER_MESSAGE = "Начало периода позже конца"
@@ -51,10 +55,19 @@ def check_signed_amount_format(value: object) -> object:
     return value
 
 
+def check_year_range(year: int) -> None:
+    # Следующий месяц и следующая неделя после декабря 9999 года типом date не выражаются, и расчёт бюджета, сводки
+    # или правила упал бы ошибкой 500. Поэтому год ограничен разумными для учёта пределами
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise PydanticCustomError("planner_format", YEAR_RANGE_MESSAGE)
+
+
 def check_date_format(value: object) -> object:
     # Pydantic сам принял бы и число секунд, и дату со временем, поэтому вид строки проверяется заранее
     if not isinstance(value, str) or DATE_PATTERN.fullmatch(value) is None:
         raise PydanticCustomError("planner_format", DATE_FORMAT_MESSAGE)
+
+    check_year_range(int(value[:YEAR_LENGTH]))
 
     return value
 

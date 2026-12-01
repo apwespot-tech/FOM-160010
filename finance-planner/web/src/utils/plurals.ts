@@ -2,7 +2,8 @@
 export type PluralForms = readonly [one: string, few: string, many: string];
 
 const DECIMAL_BASE = 10;
-const HUNDRED = 100;
+// Остаток от деления на сто даёт две последние цифры: числа от 11 до 14 склоняются как «много»
+const LAST_TWO_DIGITS_BASE = 100;
 const TEENS_START = 11;
 const TEENS_END = 14;
 const FEW_START = 2;
@@ -13,7 +14,7 @@ export const MONTH_FORMS: PluralForms = ["месяц", "месяца", "меся
 export function choosePluralForm(count: number, forms: PluralForms): string {
     const absoluteCount = Math.abs(count);
     const lastDigit = absoluteCount % DECIMAL_BASE;
-    const lastTwoDigits = absoluteCount % HUNDRED;
+    const lastTwoDigits = absoluteCount % LAST_TWO_DIGITS_BASE;
     const isTeen = lastTwoDigits >= TEENS_START && lastTwoDigits <= TEENS_END;
 
     if (isTeen) {

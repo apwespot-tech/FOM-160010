@@ -8,6 +8,7 @@ import {
     PASSWORDS_DIFFER_TEXT,
     REQUIRED_FIELD_TEXT,
 } from "./formChecks";
+import { NON_BREAKING_SPACE } from "./money";
 import { listTimeZones } from "./timeZones";
 
 describe("checkRequired", () => {
@@ -28,8 +29,8 @@ describe("checkNewUsername", () => {
 
     it.each([
         ["", REQUIRED_FIELD_TEXT],
-        ["ab", "Логин не короче 3 знаков"],
-        ["b".repeat(151), "Логин не длиннее 150 знаков"],
+        ["ab", `Логин не короче 3${NON_BREAKING_SPACE}знаков`],
+        ["b".repeat(151), `Логин не длиннее 150${NON_BREAKING_SPACE}знаков`],
         ["anna!", "Логин может состоять только из букв, цифр и знаков @ . + - _"],
         ["anna k", "Логин может состоять только из букв, цифр и знаков @ . + - _"],
     ])("rejects %s", (username, expectedMessage) => {
@@ -40,8 +41,8 @@ describe("checkNewUsername", () => {
 describe("checkNewPassword", () => {
     it("checks the length", () => {
         expect(checkNewPassword("")).toBe(REQUIRED_FIELD_TEXT);
-        expect(checkNewPassword("short")).toBe("Пароль не короче 8 знаков");
-        expect(checkNewPassword("x".repeat(129))).toBe("Пароль не длиннее 128 знаков");
+        expect(checkNewPassword("short")).toBe(`Пароль не короче 8${NON_BREAKING_SPACE}знаков`);
+        expect(checkNewPassword("x".repeat(129))).toBe(`Пароль не длиннее 128${NON_BREAKING_SPACE}знаков`);
         expect(checkNewPassword("quiet-river-2026")).toBeNull();
     });
 });

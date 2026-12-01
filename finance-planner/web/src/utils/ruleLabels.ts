@@ -1,5 +1,6 @@
 import type { RecurringRule, RecurringRuleChanges, RecurringRuleValues, RuleFrequency } from "../types/recurring";
 import type { ChoiceOption } from "./ledgerLabels";
+import { NON_BREAKING_SPACE } from "./money";
 
 export const RULE_FREQUENCY_LABELS: Record<RuleFrequency, string> = {
     monthly: "Раз в месяц",
@@ -38,11 +39,14 @@ export function describeSchedule(frequency: RuleFrequency, day: number): string 
         return `Каждую неделю, по ${dayName}`;
     }
 
+    // Число и слово «числа» не разрываются переносом строки в узкой ячейке таблицы
+    const dayText = `${day}${NON_BREAKING_SPACE}числа`;
+
     if (day >= FIRST_SHIFTED_MONTH_DAY) {
-        return `Каждый месяц, ${day} числа или в последний день короткого месяца`;
+        return `Каждый месяц, ${dayText} или в последний день короткого месяца`;
     }
 
-    return `Каждый месяц, ${day} числа`;
+    return `Каждый месяц, ${dayText}`;
 }
 
 // В PATCH уходят только изменённые поля, чтобы правка не затёрла то, что за это время поменяли в другой вкладке

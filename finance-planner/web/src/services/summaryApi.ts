@@ -3,8 +3,10 @@ import { requestJson } from "./apiClient";
 import { toBudget } from "./budgetsApi";
 import { toGoal } from "./goalsApi";
 
+const SUMMARY_ENDPOINT = "/api/summary";
+
 export async function fetchSummary(period: SummaryPeriod): Promise<Summary> {
-    const body = await requestJson<SummaryBody>("/api/summary", { query: { date_from: period.dateFrom, date_to: period.dateTo } });
+    const body = await requestJson<SummaryBody>(SUMMARY_ENDPOINT, { query: { date_from: period.dateFrom, date_to: period.dateTo } });
 
     return {
         dateFrom: body.date_from,

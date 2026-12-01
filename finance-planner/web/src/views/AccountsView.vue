@@ -11,6 +11,7 @@ import { useAccountMutations, useAccountsQuery } from "../composables/useAccount
 import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
+import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { ApiError, describeError } from "../services/apiClient";
 import type { Account } from "../types/ledger";
 import { formatMoney } from "../utils/money";
@@ -20,12 +21,15 @@ const SKELETON_CARD_COUNT = 3;
 const TOTAL_CURRENCY = "RUB";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
+const PAGE_HEADING_REF = "pageHeading";
+const ARCHIVE_RULES_TEXT = "Периодические правила счёта выключатся, а после возврата из архива их нужно будет включить заново";
 // Сервер в этом случае предлагает перенести счёт в архив, но счёт уже там
 const ARCHIVED_ACCOUNT_IN_USE_TEXT = "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Он уже в архиве и скрыт из выбора";
 
 const { data, error, isError, isPending, refetch } = useAccountsQuery();
 const { deleteMutation, updateMutation } = useAccountMutations();
 const { busyIds: busyAccountIds, markBusy, releaseBusy } = useBusyIds();
+const { focusHeading } = usePageHeadingFocus(PAGE_HEADING_REF);
 const confirm = useConfirm();
 const { notifyError, notifyFailure, notifySuccess } = useNotifier();
 
@@ -73,10 +77,11 @@ async function archiveAccount(account: Account): Promise<void> {
     }
 }
 
+// Перенос в архив выключает правила счёта, а возврат их обратно не включает: подтверждение говорит об этом заранее
 function offerArchive(account: Account, reason: string): void {
     confirm.require({
         header: "Перенести счёт в архив?",
-        message: reason,
+        message: `${reason}. ${ARCHIVE_RULES_TEXT}`,
         acceptProps: { label: "Перенести в архив" },
         rejectProps: CANCEL_BUTTON,
         defaultFocus: "reject",
@@ -108,6 +113,7 @@ async function removeAccount(account: Account): Promise<void> {
     try {
         await deleteMutation.mutateAsync(account.id);
         notifySuccess("Счёт удалён");
+        focusHeading();
     } catch (removalError) {
         showRemovalError(account, removalError);
     } finally {
@@ -130,7 +136,7 @@ function confirmRemoval(account: Account): void {
 <template>
     <div class="accounts-page">
         <header class="page-heading">
-            <h1 class="page-heading__title">Счета</h1>
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Счета</h1>
             <Button label="Добавить счёт" @click="openCreateDialog" />
         </header>
 

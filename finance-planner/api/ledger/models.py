@@ -55,6 +55,8 @@ DECREASING_OPERATION_KINDS = [OperationKind.EXPENSE.value, OperationKind.TRANSFE
 # День подходит периодичности. Две ветки заодно ограничивают и список периодичностей
 MONTHLY_DAY_CONDITION = Q(frequency=RuleFrequency.MONTHLY, day__range=MONTH_DAY_RANGE)
 WEEKLY_DAY_CONDITION = Q(frequency=RuleFrequency.WEEKLY, day__range=WEEK_DAY_RANGE)
+RULE_END_AFTER_START_CONDITION = Q(end_date__isnull=True) | Q(end_date__gte=F("start_date"))
+RULE_NEXT_AFTER_START_CONDITION = Q(next_date__gte=F("start_date"))
 
 # Доход и расход относятся к категории, операции перевода к переводу. Две ветки заодно ограничивают и список видов
 CATEGORY_OPERATION_CONDITION = Q(kind__in=CATEGORY_OPERATION_KINDS, category__isnull=False, transfer__isnull=True)
@@ -222,11 +224,8 @@ class RecurringRule(models.Model):
         constraints = [
             models.CheckConstraint(condition=Q(amount__gt=0), name="ledger_recurringrule_amount_positive"),
             models.CheckConstraint(condition=MONTHLY_DAY_CONDITION | WEEKLY_DAY_CONDITION, name="ledger_recurringrule_day_valid"),
-            models.CheckConstraint(
-                condition=Q(end_date__isnull=True) | Q(end_date__gte=F("start_date")),
-                name="ledger_recurringrule_end_after_start",
-            ),
-            models.CheckConstraint(condition=Q(next_date__gte=F("start_date")), name="ledger_recurringrule_next_after_start"),
+            models.CheckConstraint(condition=RULE_END_AFTER_START_CONDITION, name="ledger_recurringrule_end_after_start"),
+            models.CheckConstraint(condition=RULE_NEXT_AFTER_START_CONDITION, name="ledger_recurringrule_next_after_start"),
         ]
 
     def __str__(self) -> str:
@@ -244,12 +243,15 @@ class Operation(models.Model):
     note = models.CharField("заметка", max_length=NOTE_MAX_LENGTH, blank=True, default="")
     transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, null=True, blank=True, related_name="operations", verbose_name="перевод")
 
-    # Удалённое правило оставляет созданные им операции, а плановая дата остаётся в них как след срабатывания
+    # Удалённое правило оставляет созданные им операции, а плановая дата остаётся в них как след срабатывания.
+    # Отдельный индекс внешнего ключа не нужен: операции правила находит частичный уникальный индекс пары «правило и плановая дата»,
+    # а обычный индекс хранил бы запись и для каждой операции без правила
     recurring_rule = models.ForeignKey(
         RecurringRule,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
+        db_index=False,
         related_name="operations",
         verbose_name="правило",
     )
@@ -274,7 +276,8 @@ class Operation(models.Model):
                 condition=Q(transfer__isnull=False),
                 name="ledger_operation_unique_transfer_kind",
             ),
-            # Пара «правило и плановая дата» уникальна: так параллельный запуск не начислит одну дату дважды
+            # Пара «правило и плановая дата» уникальна. Параллельные запуски разводит блокировка строки правила, а ключ страхует
+            # от повторного начисления, если next_date вернули назад вручную или из-за ошибки в коде
             models.UniqueConstraint(
                 fields=["recurring_rule", "planned_date"],
                 condition=Q(recurring_rule__isnull=False),

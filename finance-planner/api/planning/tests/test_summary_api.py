@@ -1,8 +1,6 @@
-from collections.abc import Iterator
-from datetime import date, datetime, UTC
+from datetime import date
 from decimal import Decimal
 from http import HTTPStatus
-from unittest import mock
 
 import pytest
 
@@ -16,19 +14,6 @@ pytestmark = pytest.mark.django_db
 
 SUMMARY_URL = "/api/summary"
 NOVEMBER_PERIOD = "?date_from=2026-11-01&date_to=2026-11-30"
-# В Екатеринбурге в этот момент уже 1 декабря, а в UTC ещё 30 ноября
-MONTH_EDGE_NOW = datetime(2026, 11, 30, 20, 30, tzinfo=UTC)
-
-
-@pytest.fixture
-def month_edge_now() -> Iterator[datetime]:
-    with mock.patch("django.utils.timezone.now", return_value=MONTH_EDGE_NOW):
-        yield MONTH_EDGE_NOW
-
-
-@pytest.fixture
-def cafe(db: None) -> Category:
-    return Category.objects.get(user=None, kind="expense", name="Кафе")
 
 
 @pytest.mark.usefixtures("signed_in_user")
@@ -53,10 +38,7 @@ def test_summary_counts_the_period_with_its_boundaries(
     body = send_json("GET", f"{SUMMARY_URL}{NOVEMBER_PERIOD}").json()
     category_sum = sum((Decimal(item["amount"]) for item in body["expenses_by_category"]), Decimal("0"))
 
-    expected_categories = [
-        {"category_id": groceries.id, "amount": "1500.50"},
-        {"category_id": cafe.id, "amount": "800.00"},
-    ]
+    expected_categories = [{"category_id": groceries.id, "amount": "1500.50"}, {"category_id": cafe.id, "amount": "800.00"}]
 
     assert body["date_from"] == "2026-11-01"
     assert body["date_to"] == "2026-11-30"
@@ -149,8 +131,9 @@ def test_summary_hides_other_users_data(send_json: JsonSender, other_user: User,
         ("?date_to=2026-11-30", {"date_from": "Начало и конец периода передаются вместе"}),
         ("?date_from=2026-11-30&date_to=2026-11-01", {"date_to": "Начало периода позже конца"}),
         ("?date_from=01.11.2026&date_to=2026-11-30", {"date_from": "Дата записывается строкой вида 2026-11-18"}),
+        ("?date_from=2026-11-01&date_to=9999-12-31", {"date_to": "Год должен быть от 1900 до 2999"}),
     ],
-    ids=["no-end", "no-start", "reversed", "date-format"],
+    ids=["no-end", "no-start", "reversed", "date-format", "year-9999"],
 )
 def test_summary_rejects_bad_period(send_json: JsonSender, query: str, expected_messages: dict[str, str]) -> None:
     response = send_json("GET", f"{SUMMARY_URL}{query}")

@@ -12,6 +12,7 @@ import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useGoalMutations, useGoalsQuery } from "../composables/useGoals";
 import { useNotifier } from "../composables/useNotifier";
+import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { describeError } from "../services/apiClient";
 import type { Goal } from "../types/planning";
 
@@ -19,6 +20,7 @@ const SKELETON_CARD_COUNT = 3;
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const MISSING_NAME = "нет данных";
+const PAGE_HEADING_REF = "pageHeading";
 
 const confirm = useConfirm();
 const { notifyError, notifySuccess } = useNotifier();
@@ -26,6 +28,7 @@ const accountsQuery = useAccountsQuery();
 const { data, error, isError, isPending, refetch } = useGoalsQuery();
 const { deleteMutation } = useGoalMutations();
 const { busyIds: busyGoalIds, markBusy, releaseBusy } = useBusyIds();
+const { focusHeading } = usePageHeadingFocus(PAGE_HEADING_REF);
 
 const isDialogOpen = ref(false);
 const editedGoal = ref<Goal | null>(null);
@@ -82,6 +85,7 @@ async function removeGoal(goal: Goal): Promise<void> {
     try {
         await deleteMutation.mutateAsync(goal.id);
         notifySuccess("Цель удалена");
+        focusHeading();
     } catch (removalError) {
         notifyError(removalError);
     } finally {
@@ -104,7 +108,7 @@ function confirmRemoval(goal: Goal): void {
 <template>
     <div class="goals-page">
         <header class="page-heading">
-            <h1 class="page-heading__title">Цели</h1>
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Цели</h1>
             <Button label="Добавить цель" :disabled="isLoading" @click="openCreateDialog" />
         </header>
 
@@ -119,12 +123,6 @@ function confirmRemoval(goal: Goal): void {
             <Button label="Повторить" severity="secondary" outlined @click="retryLoading" />
         </div>
 
-        <div v-else-if="!hasGoals" class="state-card">
-            <p class="state-card__title">Целей пока нет</p>
-            <p class="state-card__text">Задайте сумму и срок, а планер посчитает, сколько откладывать в месяц</p>
-            <Button label="Добавить цель" @click="openCreateDialog" />
-        </div>
-
         <template v-else>
             <Message v-if="hasRefreshError" severity="warn" :closable="false">
                 <div class="inline-notice">
@@ -133,7 +131,13 @@ function confirmRemoval(goal: Goal): void {
                 </div>
             </Message>
 
-            <section class="goals-grid" aria-label="Цели накопления">
+            <div v-if="!hasGoals" class="state-card">
+                <p class="state-card__title">Целей пока нет</p>
+                <p class="state-card__text">Задайте сумму и срок, а планер посчитает, сколько откладывать в месяц</p>
+                <Button label="Добавить цель" @click="openCreateDialog" />
+            </div>
+
+            <section v-else class="goals-grid" aria-label="Цели накопления">
                 <GoalCard
                     v-for="goal in goals"
                     :key="goal.id"
@@ -160,9 +164,10 @@ function confirmRemoval(goal: Goal): void {
     margin-bottom: 0;
 }
 
+/* Колонка не шире экрана: при крупном шрифте браузера 17rem на телефоне не поместились бы */
 .goals-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
     gap: 1rem;
 }
 </style>

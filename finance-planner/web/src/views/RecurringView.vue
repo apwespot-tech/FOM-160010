@@ -15,6 +15,7 @@ import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
+import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { useRuleMutations, useRulesQuery } from "../composables/useRules";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
@@ -28,7 +29,9 @@ const MISSING_NAME = "нет данных";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
-const SCHEDULER_NOTE = "Планировщик проверяет правила раз в час, поэтому операция появляется не позже чем через час после полуночи";
+const SCHEDULER_NOTE = "Правила проверяются раз в час, поэтому операция за новый день появляется обычно в течение часа после полуночи";
+const ADD_HINT_ID = "rules-add-hint";
+const PAGE_HEADING_REF = "pageHeading";
 
 const session = useSessionStore();
 const confirm = useConfirm();
@@ -38,9 +41,14 @@ const categoriesQuery = useCategoriesQuery();
 const { data: rulesData, error, isError, isPending, refetch } = useRulesQuery();
 const { deleteMutation, updateMutation } = useRuleMutations();
 const { busyIds: busyRuleIds, markBusy, releaseBusy } = useBusyIds();
+const { focusHeading } = usePageHeadingFocus(PAGE_HEADING_REF);
 
 const isDialogOpen = ref(false);
 const editedRule = ref<RecurringRule | null>(null);
+
+// Переключатель PrimeVue запоминает положение сам и не возвращается, пока значение снаружи не изменилось. Поэтому до ответа
+// сервера он показывает запрошенное положение, а после ошибки значение меняется обратно, и переключатель встаёт на место
+const requestedStates = ref<ReadonlyMap<number, boolean>>(new Map());
 
 const rules = computed(() => rulesData.value ?? []);
 const accounts = computed(() => accountsQuery.data.value?.items ?? []);
@@ -62,9 +70,34 @@ const hasLoadError = computed(() => hasError.value && !hasData.value);
 const hasRefreshError = computed(() => hasError.value && hasData.value);
 const loadErrorText = computed(() => describeError(error.value ?? accountsQuery.error.value ?? categoriesQuery.error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
+// Недоступная кнопка объясняет себя: правило пишет операции только на действующий счёт
+const isAddHintVisible = computed(() => !isLoading.value && !hasLoadError.value && hasAccounts.value && !hasActiveAccounts.value);
+const addHintId = computed(() => (isAddHintVisible.value ? ADD_HINT_ID : undefined));
+
+function isAccountArchived(rule: RecurringRule): boolean {
+    return accountsById.value.get(rule.accountId)?.isArchived === true;
+}
 
 function readAccountName(rule: RecurringRule): string {
-    return accountsById.value.get(rule.accountId)?.name ?? MISSING_NAME;
+    const accountName = accountsById.value.get(rule.accountId)?.name ?? MISSING_NAME;
+
+    return isAccountArchived(rule) ? `${accountName} (в архиве)` : accountName;
+}
+
+// Правило на архивном счёте включить нельзя, сервер ответил бы отказом: переключатель недоступен, а причина названа в строке
+function isToggleLocked(rule: RecurringRule): boolean {
+    return !rule.isActive && isAccountArchived(rule);
+}
+
+function buildStateId(rule: RecurringRule): string {
+    return `rule-state-${rule.id}`;
+}
+
+// Недоступный переключатель ссылается на текст состояния строки, чтобы диктор назвал и причину
+function readTogglePassThrough(rule: RecurringRule): Record<string, Record<string, string | undefined>> {
+    const describedBy = isToggleLocked(rule) ? buildStateId(rule) : undefined;
+
+    return { input: { "aria-describedby": describedBy } };
 }
 
 function readCategoryName(rule: RecurringRule): string {
@@ -82,7 +115,9 @@ function readAmountClass(rule: RecurringRule): Record<string, boolean> {
 }
 
 function readScheduleText(rule: RecurringRule): string {
-    return describeSchedule(rule.frequency, rule.day);
+    const schedule = describeSchedule(rule.frequency, rule.day);
+
+    return rule.endDate === null ? schedule : `${schedule}, до ${rule.endDate}`;
 }
 
 // Следующей даты нет у выключенного правила и у правила, срок которого вышел: состояние названо словами, а не цветом
@@ -91,7 +126,11 @@ function readNextDateText(rule: RecurringRule): string {
         return rule.nextDate;
     }
 
-    return rule.isActive ? "Срок вышел" : "Выключено";
+    if (rule.isActive) {
+        return "Срок вышел";
+    }
+
+    return isToggleLocked(rule) ? "Выключено, счёт в архиве" : "Выключено";
 }
 
 // На узком экране дата идёт строкой под названием, поэтому к ней добавляется подпись колонки
@@ -103,8 +142,26 @@ function readNextDateDetail(rule: RecurringRule): string {
     return readNextDateText(rule);
 }
 
+function readToggleValue(rule: RecurringRule): boolean {
+    return requestedStates.value.get(rule.id) ?? rule.isActive;
+}
+
+function rememberRequestedState(ruleId: number, isActive: boolean): void {
+    const nextStates = new Map(requestedStates.value);
+
+    nextStates.set(ruleId, isActive);
+    requestedStates.value = nextStates;
+}
+
+function forgetRequestedState(ruleId: number): void {
+    const nextStates = new Map(requestedStates.value);
+
+    nextStates.delete(ruleId);
+    requestedStates.value = nextStates;
+}
+
 function readToggleLabel(rule: RecurringRule): string {
-    return `Правило «${rule.name}» включено`;
+    return `Начислять по правилу «${rule.name}»`;
 }
 
 function readEditLabel(rule: RecurringRule): string {
@@ -133,6 +190,7 @@ function retryLoading(): void {
 
 async function toggleRule(rule: RecurringRule, isActive: boolean): Promise<void> {
     markBusy(rule.id);
+    rememberRequestedState(rule.id, isActive);
 
     try {
         await updateMutation.mutateAsync({ ruleId: rule.id, changes: { isActive } });
@@ -140,6 +198,7 @@ async function toggleRule(rule: RecurringRule, isActive: boolean): Promise<void>
     } catch (toggleError) {
         notifyError(toggleError);
     } finally {
+        forgetRequestedState(rule.id);
         releaseBusy(rule.id);
     }
 }
@@ -150,6 +209,7 @@ async function removeRule(rule: RecurringRule): Promise<void> {
     try {
         await deleteMutation.mutateAsync(rule.id);
         notifySuccess("Правило удалено");
+        focusHeading();
     } catch (removalError) {
         notifyError(removalError);
     } finally {
@@ -172,8 +232,11 @@ function confirmRemoval(rule: RecurringRule): void {
 <template>
     <div class="rules-page">
         <header class="page-heading">
-            <h1 class="page-heading__title">Периодические операции</h1>
-            <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" @click="openCreateDialog" />
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Периодические операции</h1>
+            <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" :aria-describedby="addHintId" @click="openCreateDialog" />
+            <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
+                Все счета в архиве. Чтобы добавить правило, верните счёт из архива на странице «Счета»
+            </p>
         </header>
 
         <div v-if="isLoading" class="rules-page__loading" :aria-busy="true" aria-label="Загрузка правил">
@@ -191,12 +254,6 @@ function confirmRemoval(rule: RecurringRule): void {
             <RouterLink :to="ACCOUNTS_ROUTE">Перейти к счетам</RouterLink>
         </div>
 
-        <div v-else-if="!hasRules" class="state-card">
-            <p class="state-card__title">Правил пока нет</p>
-            <p class="state-card__text">Заведите зарплату, аренду или подписку, и операции будут появляться сами в назначенный день</p>
-            <Button label="Добавить правило" :disabled="!hasActiveAccounts" @click="openCreateDialog" />
-        </div>
-
         <template v-else>
             <Message v-if="hasRefreshError" severity="warn" :closable="false">
                 <div class="inline-notice">
@@ -205,7 +262,13 @@ function confirmRemoval(rule: RecurringRule): void {
                 </div>
             </Message>
 
-            <DataTable class="rules-table" :value="rules" data-key="id">
+            <div v-if="!hasRules" class="state-card">
+                <p class="state-card__title">Правил пока нет</p>
+                <p class="state-card__text">Заведите зарплату, аренду или подписку, и операции будут появляться сами в назначенный день</p>
+                <Button label="Добавить правило" :disabled="!hasActiveAccounts" :aria-describedby="addHintId" @click="openCreateDialog" />
+            </div>
+
+            <DataTable v-else class="rules-table" :value="rules" data-key="id">
                 <Column header="Правило">
                     <template #body="{ data }">
                         <div class="rules-table__rule">
@@ -236,16 +299,17 @@ function confirmRemoval(rule: RecurringRule): void {
 
                 <Column header="Следующая дата" header-class="rules-table__date rules-table__wide" body-class="rules-table__wide">
                     <template #body="{ data }">
-                        <span class="money">{{ readNextDateText(data) }}</span>
+                        <span :id="buildStateId(data)" class="money">{{ readNextDateText(data) }}</span>
                     </template>
                 </Column>
 
                 <Column header="Включено" header-class="rules-table__switch-header">
                     <template #body="{ data }">
                         <ToggleSwitch
-                            :model-value="data.isActive"
+                            :model-value="readToggleValue(data)"
                             :aria-label="readToggleLabel(data)"
-                            :disabled="busyRuleIds.has(data.id)"
+                            :pt="readTogglePassThrough(data)"
+                            :disabled="busyRuleIds.has(data.id) || isToggleLocked(data)"
                             @update:model-value="toggleRule(data, $event)"
                         />
                     </template>
@@ -294,7 +358,7 @@ function confirmRemoval(rule: RecurringRule): void {
                 </Column>
             </DataTable>
 
-            <p class="rules-page__note">{{ SCHEDULER_NOTE }}</p>
+            <p v-if="hasRules" class="rules-page__note">{{ SCHEDULER_NOTE }}</p>
         </template>
 
         <RuleDialog v-model:visible="isDialogOpen" :rule="editedRule" :accounts="accounts" :categories="categories" :time-zone="timeZone" />

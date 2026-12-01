@@ -8,6 +8,9 @@ from recurring.schedule import find_first_plan_date, find_next_plan_date
 DAYS_PER_WEEK = 7
 # Плановая дата по месяцу приходится на этот месяц или на следующий, поэтому до неё не больше 31 дня
 MAX_MONTHLY_GAP_DAYS = 31
+EARLIEST_GENERATED_DATE = date(2000, 1, 1)
+LATEST_GENERATED_DATE = date(2099, 12, 31)
+GENERATED_DATES = strategies.dates(min_value=EARLIEST_GENERATED_DATE, max_value=LATEST_GENERATED_DATE)
 
 
 def test_monthly_rule_on_31st_falls_on_last_day_of_short_months() -> None:
@@ -42,7 +45,7 @@ def test_weekly_rule_counts_days_from_monday() -> None:
 
 @given(
     day=strategies.integers(min_value=1, max_value=31),
-    earliest=strategies.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)),
+    earliest=GENERATED_DATES,
 )
 def test_monthly_plan_date_keeps_its_day(day: int, earliest: date) -> None:
     plan_date = find_first_plan_date("monthly", day, earliest)
@@ -55,7 +58,7 @@ def test_monthly_plan_date_keeps_its_day(day: int, earliest: date) -> None:
 
 @given(
     day=strategies.integers(min_value=1, max_value=7),
-    earliest=strategies.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)),
+    earliest=GENERATED_DATES,
 )
 def test_weekly_plan_date_keeps_its_weekday(day: int, earliest: date) -> None:
     plan_date = find_first_plan_date("weekly", day, earliest)

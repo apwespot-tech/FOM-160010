@@ -91,21 +91,22 @@ def create_budget(user: User, category_id: int, month_start: date, limit_amount:
         if is_budget_taken(user, category_id, month_start):
             raise PlanningRuleError([("category_id", BUDGET_TAKEN_MESSAGE)]) from error
 
-        raise_if_errors(check_budget_category(find_visible_category(user, category_id)))
+        current_category = find_visible_category(user, category_id)
+        raise_if_errors(check_budget_category(current_category))
 
         raise
 
     return read_budget(user, budget.id, month_start)
 
 
-def update_budget(budget: Budget, changes: dict[str, object]) -> Budget:
+def update_budget(user: User, budget: Budget, changes: dict[str, object]) -> Budget:
     for field_name, value in changes.items():
         setattr(budget, field_name, value)
 
     if changes:
         budget.save(update_fields=list(changes))
 
-    return read_budget(budget.user, budget.id, budget.month)
+    return read_budget(user, budget.id, budget.month)
 
 
 def copy_budgets(user: User, source_month: date, target_month: date) -> list[Budget]:
@@ -131,27 +132,44 @@ def copy_budgets(user: User, source_month: date, target_month: date) -> list[Bud
                     limit_amount=source_budget.limit_amount,
                 )
         except IntegrityError:
-            continue
+            # Пропускается только известная причина: категорию за это время заняли или удалили. Другая ошибка поднимается выше
+            is_category_gone = find_visible_category(user, source_budget.category_id) is None
+
+            if is_category_gone or is_budget_taken(user, source_budget.category_id, target_month):
+                continue
+
+            raise
 
         created_ids.append(copied_budget.id)
 
-    return list(Budget.objects.for_user(user).for_month(target_month).filter(id__in=created_ids).order_by("id"))
+    copied_budgets = (
+        Budget.objects
+        .for_user(user)
+        .for_month(target_month)
+        .filter(id__in=created_ids)
+        .order_by("id")
+    )
+
+    return list(copied_budgets)
 
 
 def measure_goal_progress(target_amount: Decimal, current_amount: Decimal, deadline: date, today: date) -> GoalProgress:
     remaining_amount = max(target_amount - current_amount, ZERO_AMOUNT)
     share_percent = (current_amount * FULL_PERCENT / target_amount).to_integral_value(rounding=ROUND_FLOOR)
     # Месяцы считаются календарные: при сроке в текущем месяце остаётся ноль месяцев, а откладывать нужно весь остаток сразу
-    months_left = max(count_months_between(first_day_of_month(today), first_day_of_month(deadline)), 0)
+    current_month_start = first_day_of_month(today)
+    deadline_month_start = first_day_of_month(deadline)
+    months_left = max(count_months_between(current_month_start, deadline_month_start), 0)
     month_count = max(months_left, MIN_MONTH_COUNT)
     monthly_amount = (remaining_amount / month_count).quantize(CENT, rounding=ROUND_CEILING)
     is_reached = current_amount >= target_amount
     is_overdue = deadline < today and not is_reached
+    progress_percent = max(int(share_percent), 0)
 
     return GoalProgress(
         current_amount=current_amount,
         remaining_amount=remaining_amount,
-        progress_percent=max(int(share_percent), 0),
+        progress_percent=progress_percent,
         months_left=months_left,
         monthly_amount=monthly_amount,
         is_reached=is_reached,
@@ -278,12 +296,13 @@ def build_zero_amount() -> Value:
 
 def sum_total_balance(user: User) -> Decimal:
     # Общий баланс: начальные остатки всех счетов плюс движения по ним. Переводы между своими счетами сокращаются сами
-    initial_total = Account.objects.for_user(user).aggregate(total=Coalesce(Sum("initial_balance"), build_zero_amount()))["total"]
-
-    movements = Operation.objects.for_user(user).aggregate(
-        incoming=Coalesce(Sum("amount", filter=Q(kind__in=INCREASING_OPERATION_KINDS)), build_zero_amount()),
-        outgoing=Coalesce(Sum("amount", filter=Q(kind__in=DECREASING_OPERATION_KINDS)), build_zero_amount()),
-    )
+    initial_sum = Coalesce(Sum("initial_balance"), build_zero_amount())
+    initial_total = Account.objects.for_user(user).aggregate(total=initial_sum)["total"]
+    incoming_filter = Q(kind__in=INCREASING_OPERATION_KINDS)
+    outgoing_filter = Q(kind__in=DECREASING_OPERATION_KINDS)
+    incoming_sum = Coalesce(Sum("amount", filter=incoming_filter), build_zero_amount())
+    outgoing_sum = Coalesce(Sum("amount", filter=outgoing_filter), build_zero_amount())
+    movements = Operation.objects.for_user(user).aggregate(incoming=incoming_sum, outgoing=outgoing_sum)
 
     return initial_total + movements["incoming"] - movements["outgoing"]
 
@@ -292,21 +311,18 @@ def sum_period_totals(user: User, date_from: date, date_to: date) -> dict[str, D
     # Переводы между своими счетами в доходы и расходы не входят: суммируются только два вида операций
     period_operations = Operation.objects.for_user(user).filter(date__gte=date_from, date__lte=date_to)
 
-    return period_operations.aggregate(
-        income_total=Coalesce(Sum("amount", filter=Q(kind=OperationKind.INCOME)), build_zero_amount()),
-        expense_total=Coalesce(Sum("amount", filter=Q(kind=OperationKind.EXPENSE)), build_zero_amount()),
-    )
+    income_filter = Q(kind=OperationKind.INCOME)
+    expense_filter = Q(kind=OperationKind.EXPENSE)
+    income_sum = Coalesce(Sum("amount", filter=income_filter), build_zero_amount())
+    expense_sum = Coalesce(Sum("amount", filter=expense_filter), build_zero_amount())
+
+    return period_operations.aggregate(income_total=income_sum, expense_total=expense_sum)
 
 
 def list_expenses_by_category(user: User, date_from: date, date_to: date) -> list[dict[str, object]]:
     period_expenses = Operation.objects.for_user(user).filter(kind=OperationKind.EXPENSE, date__gte=date_from, date__lte=date_to)
 
-    category_totals = (
-        period_expenses
-        .values("category_id")
-        .annotate(amount=Sum("amount"))
-        .order_by("-amount", "category_id")
-    )
+    category_totals = period_expenses.values("category_id").annotate(amount=Sum("amount")).order_by("-amount", "category_id")
 
     return list(category_totals)
 

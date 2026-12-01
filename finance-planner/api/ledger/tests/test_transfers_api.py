@@ -212,11 +212,24 @@ def test_create_transfer_rejects_other_currency(send_json: JsonSender, user: Use
     assert read_messages(response) == {"to_account_id": "Перевод между счетами в разных валютах пока недоступен"}
 
 
+@pytest.mark.usefixtures("signed_in_user")
+def test_other_currency_hides_the_amount_comparison(send_json: JsonSender, user: User, card_account: Account) -> None:
+    # Суммы сверяются только при одной валюте: вторая ошибка противоречила бы первой
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
+    body = build_transfer_body(card_account, dollar_account, amount_in="80.00")
+    response = send_json("POST", TRANSFERS_URL, body)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == {"to_account_id": "Перевод между счетами в разных валютах пока недоступен"}
+
+
 @pytest.mark.usefixtures("signed_in_user", "frozen_now")
 def test_create_transfer_checks_users_today(send_json: JsonSender, card_account: Account, savings_account: Account) -> None:
     tomorrow = USER_TODAY + timedelta(days=1)
-    today_response = send_json("POST", TRANSFERS_URL, build_transfer_body(card_account, savings_account, date=USER_TODAY.isoformat()))
-    tomorrow_response = send_json("POST", TRANSFERS_URL, build_transfer_body(card_account, savings_account, date=tomorrow.isoformat()))
+    today_body = build_transfer_body(card_account, savings_account, date=USER_TODAY.isoformat())
+    tomorrow_body = build_transfer_body(card_account, savings_account, date=tomorrow.isoformat())
+    today_response = send_json("POST", TRANSFERS_URL, today_body)
+    tomorrow_response = send_json("POST", TRANSFERS_URL, tomorrow_body)
 
     assert today_response.status_code == HTTPStatus.CREATED
     assert tomorrow_response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT

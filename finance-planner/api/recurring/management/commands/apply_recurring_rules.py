@@ -8,6 +8,6 @@ class Command(BaseCommand):
 
     def handle(self, *args: object, **options: object) -> None:
         result = apply_due_rules()
-        summary = f"Правил к применению: {result.rule_count}, создано операций: {result.operation_count}, с ошибкой: {result.failed_count}"
+        summary = f"Проверено правил: {result.checked_count}, создано операций: {result.operation_count}, с ошибкой: {result.failed_count}"
 
         self.stdout.write(summary)

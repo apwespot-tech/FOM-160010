@@ -28,6 +28,20 @@ def make_goal(user: User, account: Account | None = None, **values: object) -> G
     return Goal.objects.create(user=user, account=account, **(goal_values | values))
 
 
+def build_unsuitable_accounts(user: User, foreign_account: Account, card_account: Account) -> dict[str, tuple[int, str]]:
+    archived_account = make_account(user, name="Старая копилка", kind="savings", is_archived=True)
+    # Счёт в валюте API пока не открывает, поэтому он создаётся напрямую, как появится после загрузки курсов
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="savings", currency="USD")
+
+    return {
+        "foreign": (foreign_account.id, "Счёт не найден"),
+        "archived": (archived_account.id, "Счёт в архиве"),
+        "dollar": (dollar_account.id, "Цель привязывается только к рублёвому счёту"),
+        "card": (card_account.id, "Цель привязывается только к накопительному счёту"),
+        "missing": (card_account.id + 1000, "Счёт не найден"),
+    }
+
+
 @pytest.fixture
 def savings_account(user: User) -> Account:
     return make_account(user, name="Копилка", kind="savings", initial_balance="30000.00")
@@ -151,19 +165,8 @@ def test_create_goal_rejects_unsuitable_account(
     account_case: str,
 ) -> None:
     make_goal(user, savings_account, name="Подушка")
-    archived_account = make_account(user, name="Старая копилка", kind="savings", is_archived=True)
-    # Счёт в валюте API пока не открывает, поэтому он создаётся напрямую, как появится после загрузки курсов
-    dollar_account = Account.objects.create(user=user, name="Доллары", kind="savings", currency="USD")
-
-    accounts = {
-        "foreign": (foreign_account.id, "Счёт не найден"),
-        "archived": (archived_account.id, "Счёт в архиве"),
-        "dollar": (dollar_account.id, "Цель привязывается только к рублёвому счёту"),
-        "card": (card_account.id, "Цель привязывается только к накопительному счёту"),
-        "missing": (card_account.id + 1000, "Счёт не найден"),
-        "taken": (savings_account.id, "К этому счёту уже привязана цель"),
-    }
-
+    accounts = build_unsuitable_accounts(user, foreign_account, card_account)
+    accounts["taken"] = (savings_account.id, "К этому счёту уже привязана цель")
     account_id, expected_message = accounts[account_case]
     body = {"name": "Отпуск", "target_amount": "1000.00", "deadline": "2027-06-01", "account_id": account_id}
     response = send_json("POST", GOALS_URL, body)
@@ -171,6 +174,30 @@ def test_create_goal_rejects_unsuitable_account(
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_messages(response) == {"account_id": expected_message}
     assert Goal.objects.count() == 1
+
+
+@pytest.mark.usefixtures("signed_in_user")
+@pytest.mark.parametrize("account_case", ["foreign", "archived", "dollar", "card", "missing", "taken"])
+def test_update_goal_rejects_unsuitable_account(
+    send_json: JsonSender,
+    user: User,
+    foreign_account: Account,
+    card_account: Account,
+    savings_account: Account,
+    account_case: str,
+) -> None:
+    # У правки своя ветка проверки: цель не мешает самой себе, а другая цель на том же счёте мешает
+    goal = make_goal(user)
+    make_goal(user, savings_account, name="Подушка")
+    accounts = build_unsuitable_accounts(user, foreign_account, card_account)
+    accounts["taken"] = (savings_account.id, "К этому счёту уже привязана цель")
+    account_id, expected_message = accounts[account_case]
+    response = send_json("PATCH", build_goal_url(goal), {"account_id": account_id})
+    goal.refresh_from_db()
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == {"account_id": expected_message}
+    assert goal.account_id is None
 
 
 @pytest.mark.usefixtures("signed_in_user")
@@ -183,10 +210,21 @@ def test_create_goal_rejects_unsuitable_account(
         ({"target_amount": 1000}, ("target_amount", "planner_format")),
         ({"saved_amount": "-1.00"}, ("saved_amount", "planner_format")),
         ({"deadline": "01.06.2027"}, ("deadline", "planner_format")),
+        ({"deadline": "9999-12-31"}, ("deadline", "planner_format")),
         ({"account_id": "5"}, ("account_id", "int_type")),
         ({"progress_percent": 10}, ("progress_percent", "extra_forbidden")),
     ],
-    ids=["empty-name", "long-name", "zero-target", "target-number", "negative-saved", "deadline-format", "account-string", "extra-field"],
+    ids=[
+        "empty-name",
+        "long-name",
+        "zero-target",
+        "target-number",
+        "negative-saved",
+        "deadline-format",
+        "deadline-year",
+        "account-string",
+        "extra-field",
+    ],
 )
 def test_create_goal_rejects_invalid_input(send_json: JsonSender, changes: dict[str, object], expected_error: tuple[str, str]) -> None:
     body = {"name": "Отпуск", "target_amount": "1000.00", "deadline": "2027-06-01"} | changes

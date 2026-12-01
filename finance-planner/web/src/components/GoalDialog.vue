@@ -20,7 +20,7 @@ import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
-import { isZeroAmount, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 import { collectGoalChanges } from "../utils/planningChanges";
 
 interface GoalForm {
@@ -44,8 +44,11 @@ const ACCOUNT_LABEL_ID = buildLabelId(ACCOUNT_INPUT_ID);
 const SAVED_INPUT_ID = "goal-saved";
 const ACCOUNT_HINT = "Прогресс считается от баланса рублёвого накопительного счёта. К счёту привязывается одна цель";
 const SAVED_HINT = "Сколько уже отложено. Эту сумму вы меняете сами";
-const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH} знаков`;
-const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 120000";
+const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
+const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 120${NON_BREAKING_SPACE}000`;
+const NO_ACCOUNT_LABEL = "Без счёта, накопленное вводится вручную";
+const ACCOUNT_FIELD_NAMES = ["name", "target_amount", "deadline", "account_id"];
+const MANUAL_FIELD_NAMES = [...ACCOUNT_FIELD_NAMES, "saved_amount"];
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const SAVED_NEGATIVE_TEXT = "Сумма не может быть меньше нуля";
 
@@ -59,7 +62,7 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useGoalMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
 
 const form = reactive<GoalForm>({
     name: "",
@@ -84,6 +87,17 @@ const savedDescription = computed(() => describeInput(SAVED_INPUT_ID, "saved_amo
 const accountPassThrough = computed(() => ({ label: describeInput(ACCOUNT_INPUT_ID, "account_id", { hasHint: true }) }));
 const deadlinePassThrough = computed(() => ({ pcInputText: { root: describeInput(DEADLINE_INPUT_ID, "deadline", { isRequired: true }) } }));
 
+// Привязанный счёт мог уйти в архив после создания цели: он остаётся в списке с той же пометкой, что в других диалогах
+function describeGoalAccount(account: Account): string {
+    const description = describeAccountWithBalance(account);
+
+    if (account.isArchived) {
+        return `${description} (в архиве)`;
+    }
+
+    return description;
+}
+
 // Подходят свои рублёвые накопительные счета вне архива, к которым не привязана другая цель. Уже привязанный счёт остаётся в списке
 const accountOptions = computed(() => {
     const currentAccountId = props.goal?.accountId ?? null;
@@ -96,9 +110,9 @@ const accountOptions = computed(() => {
         return isCurrent || (isFree && isSavingsInRubles);
     });
 
-    const accountChoices = suitableAccounts.map((account) => ({ value: account.id, label: describeAccountWithBalance(account) }));
+    const accountChoices = suitableAccounts.map((account) => ({ value: account.id, label: describeGoalAccount(account) }));
 
-    return [{ value: NO_ACCOUNT, label: "Без счёта, сумму веду вручную" }, ...accountChoices];
+    return [{ value: NO_ACCOUNT, label: NO_ACCOUNT_LABEL }, ...accountChoices];
 });
 
 function resetForm(): void {
@@ -205,15 +219,19 @@ function close(): void {
 }
 
 function showSaveError(error: unknown): void {
-    const hasServerFieldErrors = error instanceof ApiError && Object.keys(error.fieldErrors).length > 0;
+    const shownFieldNames = isManual.value ? MANUAL_FIELD_NAMES : ACCOUNT_FIELD_NAMES;
+    const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
-    if (hasServerFieldErrors) {
-        replaceFieldErrors(error.fieldErrors);
+    if (hiddenMessages.length > 0) {
+        formError.value = hiddenMessages.join(". ");
 
         return;
     }
 
-    formError.value = describeError(error);
+    if (!hasFieldErrors()) {
+        formError.value = describeError(error);
+    }
 }
 
 async function saveGoal(values: GoalValues): Promise<void> {

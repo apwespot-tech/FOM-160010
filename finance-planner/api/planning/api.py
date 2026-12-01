@@ -60,7 +60,7 @@ def update_budget(request: HttpRequest, budget_id: int, payload: BudgetUpdateInp
     budget = get_object_or_404(Budget.objects.for_user(request.user), id=budget_id)
     changes = payload.model_dump(exclude_unset=True)
 
-    return services.update_budget(budget, changes)
+    return services.update_budget(request.user, budget, changes)
 
 
 @budgets_router.delete("/{budget_id}", response={204: None}, summary="Удалить бюджет")

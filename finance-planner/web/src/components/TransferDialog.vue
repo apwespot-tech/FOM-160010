@@ -18,7 +18,7 @@ import { listActiveAccountOptions } from "../utils/accountOptions";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
-import { isZeroAmount, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface TransferForm {
     fromAccountId: number | null;
@@ -38,10 +38,11 @@ const DATE_INPUT_ID = "transfer-date";
 const NOTE_INPUT_ID = "transfer-note";
 const DATE_HINT = "Не позже сегодняшнего дня";
 const NOTE_HINT = "Попадёт в обе операции перевода";
-const TRANSFER_FACT = "Общий баланс от перевода не меняется. Перевод не правится: ошибочный удаляется и записывается заново";
+const TRANSFER_FACT = "Общий баланс от перевода не меняется. Изменить перевод нельзя: ошибочный удаляется и записывается заново";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
-const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH} знаков`;
+const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
+const SHOWN_FIELD_NAMES = ["from_account_id", "to_account_id", "amount_out", "date", "note"];
 
 const props = defineProps<{
     accounts: Account[];
@@ -52,7 +53,7 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation } = useTransferMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
 
 const form = reactive<TransferForm>({
     fromAccountId: null,
@@ -173,15 +174,18 @@ function close(): void {
 }
 
 function showSaveError(error: unknown): void {
-    const hasServerFieldErrors = error instanceof ApiError && Object.keys(error.fieldErrors).length > 0;
+    const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
 
-    if (hasServerFieldErrors) {
-        replaceFieldErrors(error.fieldErrors);
+    if (hiddenMessages.length > 0) {
+        formError.value = hiddenMessages.join(". ");
 
         return;
     }
 
-    formError.value = describeError(error);
+    if (!hasFieldErrors()) {
+        formError.value = describeError(error);
+    }
 }
 
 async function save(): Promise<void> {
@@ -200,7 +204,7 @@ async function save(): Promise<void> {
 
     try {
         await createMutation.mutateAsync(values);
-        notifySuccess("Перевод записан");
+        notifySuccess("Перевод добавлен");
         close();
     } catch (error) {
         showSaveError(error);

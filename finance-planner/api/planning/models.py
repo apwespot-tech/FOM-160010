@@ -31,8 +31,10 @@ class BudgetQuerySet(models.QuerySet):
         )
 
         zero_amount = Value(Decimal("0"), output_field=build_money_field())
-        spent_amount = Coalesce(Subquery(monthly_expenses, output_field=build_money_field()), zero_amount)
-        is_exceeded = ExpressionWrapper(Q(spent_amount__gt=F("limit_amount")), output_field=BooleanField())
+        spent_subquery = Subquery(monthly_expenses, output_field=build_money_field())
+        spent_amount = Coalesce(spent_subquery, zero_amount)
+        exceeded_condition = Q(spent_amount__gt=F("limit_amount"))
+        is_exceeded = ExpressionWrapper(exceeded_condition, output_field=BooleanField())
 
         return (
             self
@@ -73,7 +75,8 @@ class GoalQuerySet(models.QuerySet):
         # Накопленное по цели со счётом равно балансу этого счёта и считается тем же агрегатом, что на странице счетов.
         # У цели без счёта подзапрос пуст, и берётся сумма, которую пользователь ведёт вручную
         account_balance = Account.objects.filter(id=OuterRef("account_id")).with_balance().values("balance")
-        current_amount = Coalesce(Subquery(account_balance, output_field=build_money_field()), F("saved_amount"))
+        balance_subquery = Subquery(account_balance, output_field=build_money_field())
+        current_amount = Coalesce(balance_subquery, F("saved_amount"))
 
         return self.annotate(current_amount=current_amount)
 
@@ -85,14 +88,7 @@ class Goal(models.Model):
     deadline = models.DateField("срок")
 
     # Баланс счёта нельзя поделить между целями, поэтому к счёту привязана не больше чем одна цель
-    account = models.OneToOneField(
-        Account,
-        on_delete=models.RESTRICT,
-        null=True,
-        blank=True,
-        related_name="goal",
-        verbose_name="счёт",
-    )
+    account = models.OneToOneField(Account, on_delete=models.RESTRICT, null=True, blank=True, related_name="goal", verbose_name="счёт")
 
     saved_amount = models.DecimalField("накоплено вручную", max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES, default=Decimal("0"))
     created_at = models.DateTimeField("создана", auto_now_add=True)

@@ -7,7 +7,7 @@ from ninja import Schema
 from pydantic import BeforeValidator, ConfigDict, Field, PlainSerializer, StringConstraints, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
-from ledger.schemas import check_positive_amount_format, MoneyOut, PlannerDate, PositiveAmount, StrictId, TEXT_CHARACTER_CHECK
+from ledger.schemas import check_positive_amount_format, check_year_range, MoneyOut, PlannerDate, PositiveAmount, StrictId, TEXT_CHARACTER_CHECK
 from planning.models import GOAL_NAME_MAX_LENGTH
 from users.schemas import StrictInput
 
@@ -32,6 +32,7 @@ def parse_month(value: object) -> object:
         raise PydanticCustomError("planner_format", MONTH_FORMAT_MESSAGE)
 
     year_text, month_text = match.groups()
+    check_year_range(int(year_text))
 
     try:
         return date(int(year_text), int(month_text), 1)

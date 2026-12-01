@@ -8,6 +8,7 @@ import { computed, nextTick, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
 import { useCategoryMutations } from "../composables/useCategories";
+import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { ApiError, describeError } from "../services/apiClient";
@@ -15,6 +16,7 @@ import type { Category, CategoryKind } from "../types/ledger";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { CATEGORY_KIND_OPTIONS } from "../utils/ledgerLabels";
+import { NON_BREAKING_SPACE } from "../utils/money";
 
 interface CategoryGroup {
     kind: CategoryKind;
@@ -29,7 +31,10 @@ const NAME_INPUT_ID = "category-new-name";
 const KIND_LABEL_ID = "category-new-kind-label";
 const RENAME_INPUT_ID = "category-rename-name";
 const RENAME_ERROR_ID = "category-rename-error";
-const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH} знаков`;
+const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
+// Поле нового названия одно, ошибку другого поля сервер вернёт текстом над списками
+const SHOWN_FIELD_NAMES = ["name"];
+const MISSING_CODE = "not_found";
 const COMMON_FACT = "Общие категории есть у всех пользователей, их нельзя переименовать или удалить";
 
 const props = defineProps<{
@@ -40,7 +45,7 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, deleteMutation, renameMutation } = useCategoryMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
 
 const newName = ref("");
 const newKind = ref<CategoryKind>(DEFAULT_KIND);
@@ -52,6 +57,9 @@ const listError = ref("");
 
 const isBusy = computed(() => createMutation.isPending.value || renameMutation.isPending.value || deleteMutation.isPending.value);
 const closeButtonProps = computed(() => buildCloseButtonProps(isBusy.value));
+const isCreatingVisible = useDelayedFlag(computed(() => createMutation.isPending.value));
+const isRenamingVisible = useDelayedFlag(computed(() => renameMutation.isPending.value));
+const isDeletingVisible = useDelayedFlag(computed(() => deleteMutation.isPending.value));
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
 const renameDescribedBy = computed(() => (renameError.value ? RENAME_ERROR_ID : undefined));
 
@@ -98,8 +106,38 @@ function readDeleteLabel(category: Category): string {
     return `Удалить категорию «${category.name}»`;
 }
 
+function buildQuestionId(category: Category): string {
+    return `category-question-${category.id}`;
+}
+
+// Бюджеты бывают только у категорий расходов, поэтому о них предупреждает только вопрос про такую категорию
+function readRemovalQuestion(category: Category): string {
+    const question = `Удалить «${category.name}»?`;
+
+    if (category.kind === "expense") {
+        return `${question} Её бюджеты удалятся вместе с ней`;
+    }
+
+    return question;
+}
+
+function isMissingError(error: unknown): boolean {
+    return error instanceof ApiError && error.code === MISSING_CODE;
+}
+
+// Строки уже может не быть: категорию удалили в другой вкладке, и список обновился. Тогда фокус встаёт на поле новой категории
 function focusElement(elementId: string): void {
-    void nextTick(() => document.getElementById(elementId)?.focus());
+    void nextTick(() => {
+        const element = document.getElementById(elementId) ?? document.getElementById(NAME_INPUT_ID);
+
+        element?.focus();
+    });
+}
+
+function clearNewNameError(): void {
+    if (fieldErrors.value.name !== undefined) {
+        setFieldError("name", null);
+    }
 }
 
 function resetState(): void {
@@ -136,6 +174,8 @@ async function addCategory(): Promise<void> {
         return;
     }
 
+    listError.value = "";
+
     checkNewName();
 
     if (hasFieldErrors()) {
@@ -148,12 +188,14 @@ async function addCategory(): Promise<void> {
         newName.value = "";
         focusElement(NAME_INPUT_ID);
     } catch (error) {
-        const hasServerFieldErrors = error instanceof ApiError && Object.keys(error.fieldErrors).length > 0;
+        // Сбой сети или сервера к полю названия не относится и показывается общим сообщением
+        const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+        const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
 
-        if (hasServerFieldErrors) {
-            replaceFieldErrors(error.fieldErrors);
-        } else {
-            setFieldError("name", describeError(error));
+        if (hiddenMessages.length > 0) {
+            listError.value = hiddenMessages.join(". ");
+        } else if (!hasFieldErrors()) {
+            listError.value = describeError(error);
         }
     }
 }
@@ -192,6 +234,8 @@ async function saveRename(category: Category): Promise<void> {
         return;
     }
 
+    listError.value = "";
+
     const name = editName.value.trim();
     const problem = readRenameProblem(name);
 
@@ -214,6 +258,15 @@ async function saveRename(category: Category): Promise<void> {
         notifySuccess("Категория переименована");
         cancelRename(category);
     } catch (error) {
+        // Удалённой в другой вкладке категории уже нет в списке: сообщение показывается над списками, а не в исчезнувшей строке
+        if (isMissingError(error)) {
+            editingId.value = null;
+            listError.value = describeError(error);
+            focusElement(NAME_INPUT_ID);
+
+            return;
+        }
+
         const fieldMessage = error instanceof ApiError ? error.fieldErrors.name : undefined;
 
         renameError.value = fieldMessage ?? describeError(error);
@@ -239,6 +292,8 @@ async function removeCategory(category: Category): Promise<void> {
         return;
     }
 
+    listError.value = "";
+
     try {
         await deleteMutation.mutateAsync(category.id);
         notifySuccess("Категория удалена");
@@ -254,6 +309,11 @@ async function removeCategory(category: Category): Promise<void> {
 // Esc внутри строки отменяет только правку или удаление, а не закрывает весь диалог
 function cancelRowAction(event: KeyboardEvent, category: Category): void {
     event.stopPropagation();
+
+    // Пока запрос идёт, правка и подтверждение остаются открытыми: ответ с ошибкой должен попасть в видимую строку
+    if (isBusy.value) {
+        return;
+    }
 
     if (editingId.value === category.id) {
         cancelRename(category);
@@ -283,6 +343,7 @@ function close(): void {
                         autocomplete="off"
                         autofocus
                         fluid
+                        @update:model-value="clearNewNameError"
                     />
                 </FormField>
 
@@ -299,14 +360,14 @@ function close(): void {
                 </div>
 
                 <div>
-                    <Button type="submit" label="Добавить категорию" :disabled="isBusy" />
+                    <Button type="submit" label="Добавить категорию" :loading="isCreatingVisible" :disabled="isBusy" />
                 </div>
             </form>
 
             <Message v-if="listError" severity="error" :closable="false">{{ listError }}</Message>
 
             <section v-for="group in groups" :key="group.kind" class="categories-dialog__group" :aria-label="group.title">
-                <h3 class="categories-dialog__title">{{ group.title }}</h3>
+                <h2 class="categories-dialog__title">{{ group.title }}</h2>
                 <p v-if="group.items.length === 0" class="categories-dialog__empty">{{ group.emptyText }}</p>
 
                 <ul v-else class="categories-dialog__list">
@@ -325,7 +386,13 @@ function close(): void {
                                 @keydown.enter.prevent="saveRename(category)"
                             />
                             <div class="categories-dialog__row-actions">
-                                <Button label="Сохранить" size="small" :disabled="isBusy" @click="saveRename(category)" />
+                                <Button
+                                    label="Сохранить"
+                                    size="small"
+                                    :loading="isRenamingVisible"
+                                    :disabled="isBusy"
+                                    @click="saveRename(category)"
+                                />
                                 <Button
                                     label="Отмена"
                                     size="small"
@@ -341,9 +408,11 @@ function close(): void {
                         <div
                             v-else-if="confirmingId === category.id"
                             class="categories-dialog__confirm"
+                            role="group"
+                            :aria-labelledby="buildQuestionId(category)"
                             @keydown.esc="cancelRowAction($event, category)"
                         >
-                            <p>Удалить «{{ category.name }}»? Её бюджеты удалятся вместе с ней</p>
+                            <p :id="buildQuestionId(category)">{{ readRemovalQuestion(category) }}</p>
                             <div class="categories-dialog__row-actions">
                                 <Button
                                     :id="buildKeepButtonId(category)"
@@ -358,6 +427,7 @@ function close(): void {
                                     label="Удалить категорию"
                                     size="small"
                                     severity="danger"
+                                    :loading="isDeletingVisible"
                                     :disabled="isBusy"
                                     @click="removeCategory(category)"
                                 />

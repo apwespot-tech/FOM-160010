@@ -13,6 +13,7 @@ from users.models import User
 pytestmark = pytest.mark.django_db
 
 RULES_URL = "/api/recurring-rules"
+MISSING_ID = 999999
 # Сегодня у пользователя из Екатеринбурга по фикстуре frozen_now, это суббота
 TODAY = date(2026, 11, 21)
 
@@ -104,11 +105,23 @@ def test_rule_due_today_is_applied_at_once(
         ({"frequency": "daily"}, ("frequency", "literal_error")),
         ({"amount": "0"}, ("amount", "greater_than")),
         ({"start_date": "01.12.2026"}, ("start_date", "planner_format")),
+        ({"start_date": "9999-12-31"}, ("start_date", "planner_format")),
         ({"name": ""}, ("name", "string_too_short")),
         ({"next_date": "2026-12-31"}, ("next_date", "extra_forbidden")),
         ({"is_active": False}, ("is_active", "extra_forbidden")),
     ],
-    ids=["day-zero", "day-32", "day-string", "frequency", "amount-zero", "start-format", "empty-name", "next-date", "is-active"],
+    ids=[
+        "day-zero",
+        "day-32",
+        "day-string",
+        "frequency",
+        "amount-zero",
+        "start-format",
+        "start-year-9999",
+        "empty-name",
+        "next-date",
+        "is-active",
+    ],
 )
 def test_create_rule_rejects_invalid_input(
     send_json: JsonSender,
@@ -160,6 +173,16 @@ def test_create_rule_checks_rules(
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_messages(response) == expected_messages
+    assert not RecurringRule.objects.exists()
+
+
+@pytest.mark.usefixtures("signed_in_user", "frozen_now")
+def test_rule_without_plan_dates_in_its_term_is_refused(send_json: JsonSender, card_account: Account, housing: Category) -> None:
+    # Срок до 15 декабря, а платёж 31-го числа: правило не начислило бы ничего
+    response = send_json("POST", RULES_URL, build_rule_body(card_account, housing, end_date="2026-12-15"))
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == {"end_date": "В сроке правила нет ни одной плановой даты, начиная с сегодняшнего дня"}
     assert not RecurringRule.objects.exists()
 
 
@@ -279,6 +302,69 @@ def test_rule_account_and_category_change_keep_currency_and_kind(
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_messages(response) == expected_messages
+
+
+@pytest.mark.usefixtures("signed_in_user")
+@pytest.mark.parametrize("case", ["archived-account", "foreign-account", "missing-account", "foreign-category"])
+def test_update_rule_checks_new_account_and_category(
+    send_json: JsonSender,
+    user: User,
+    other_user: User,
+    card_account: Account,
+    foreign_account: Account,
+    housing: Category,
+    case: str,
+) -> None:
+    archived_account = make_account(user, name="Архив", is_archived=True)
+    fishing = Category.objects.create(user=other_user, name="Рыбалка", kind="expense")
+    rule = make_rule(card_account, housing)
+
+    changes = {
+        "archived-account": {"account_id": archived_account.id},
+        "foreign-account": {"account_id": foreign_account.id},
+        "missing-account": {"account_id": MISSING_ID},
+        "foreign-category": {"category_id": fishing.id},
+    }
+
+    messages = {
+        "archived-account": {"account_id": "Счёт в архиве"},
+        "foreign-account": {"account_id": "Счёт не найден"},
+        "missing-account": {"account_id": "Счёт не найден"},
+        "foreign-category": {"category_id": "Категория не найдена"},
+    }
+
+    response = send_json("PATCH", build_rule_url(rule), changes[case])
+    rule.refresh_from_db()
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == messages[case]
+    assert (rule.account_id, rule.category_id) == (card_account.id, housing.id)
+
+
+@pytest.mark.usefixtures("signed_in_user")
+@pytest.mark.parametrize(
+    ("changes", "expected_error"),
+    [
+        ({"amount": None}, ("amount", "planner_format")),
+        ({"name": None}, ("name", "string_type")),
+        ({"is_active": None}, ("is_active", "bool_type")),
+        ({"end_date": "9999-12-31"}, ("end_date", "planner_format")),
+    ],
+    ids=["amount-null", "name-null", "is-active-null", "end-year-9999"],
+)
+def test_update_rule_rejects_invalid_values(
+    send_json: JsonSender,
+    card_account: Account,
+    housing: Category,
+    changes: dict[str, object],
+    expected_error: tuple[str, str],
+) -> None:
+    # Явный null допустим только у конца срока, остальные поля обязательны
+    rule = make_rule(card_account, housing)
+    response = send_json("PATCH", build_rule_url(rule), changes)
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_errors(response) == [expected_error]
 
 
 @pytest.mark.usefixtures("signed_in_user")

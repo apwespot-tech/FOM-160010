@@ -56,6 +56,9 @@ services:
     build:
       context: ./api
     command: ["python", "manage.py", "run_scheduler"]
+    # Упавший фоновый процесс без перезапуска молча перестал бы начислять операции по правилам. Значение on-failure выбрано
+    # вместо unless-stopped: при старте Docker Desktop планировщик не поднимается один, без базы и API, а ждёт docker compose up
+    restart: on-failure
     env_file:
       - config/.env
     # Миграции применяет сервис api при старте, поэтому планировщик ждёт, пока он станет healthy

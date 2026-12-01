@@ -55,8 +55,6 @@ def update_rule(request: HttpRequest, rule_id: int, payload: RecurringRuleUpdate
 
 @rules_router.delete("/{rule_id}", response={204: None}, summary="Удалить правило, операции остаются")
 def delete_rule(request: HttpRequest, rule_id: int) -> Status[None]:
-    rule = get_object_or_404(RecurringRule.objects.for_user(request.user), id=rule_id)
-    # Django отвязывает операции правила в той же транзакции: они остаются в истории без ссылки на правило
-    rule.delete()
+    services.delete_rule(request.user, rule_id)
 
     return Status(204, None)

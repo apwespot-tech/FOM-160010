@@ -18,7 +18,7 @@ import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/plannin
 import { readTodayInTimeZone } from "../utils/dates";
 import { readMonthBounds, readMonthOfDate } from "../utils/months";
 import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
-import { calculateShare } from "../utils/progress";
+import { calculatePercent, calculateShare } from "../utils/progress";
 
 // Сводка API считает все суммы в рублях
 const SUMMARY_CURRENCY = "RUB";
@@ -29,7 +29,7 @@ const MONTH_TITLE_ID = "summary-month-title";
 const STALE_DATA_TEXT = "Сводка не обновилась, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
 const OPERATIONS_ROUTE = { name: "operations" };
-const BUDGETS_ROUTE = { name: "budgets" };
+const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
 
 const session = useSessionStore();
@@ -48,6 +48,8 @@ const period = computed<SummaryPeriod>(() => {
 });
 
 const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
+// Ссылка на бюджеты открывает тот же месяц, что выбран на сводке
+const budgetsRoute = computed(() => ({ name: BUDGETS_ROUTE_NAME, query: { month: month.value } }));
 
 const categoriesById = computed(() => new Map((categoriesQuery.data.value ?? []).map((category) => [category.id, category])));
 const hasAccounts = computed(() => (accountsQuery.data.value?.items.length ?? 0) > 0);
@@ -90,8 +92,11 @@ function readBudgetBarClass(budget: Budget): Record<string, boolean> {
     return { "summary-list__bar--exceeded": budget.isExceeded };
 }
 
+// Полоса не шире ста процентов, а подпись для экранного диктора называет настоящую долю, в том числе при превышении
 function readBudgetLabel(budget: Budget): string {
-    return `${readCategoryName(budget.categoryId)}: потрачено ${readBudgetShare(budget)}${NON_BREAKING_SPACE}% лимита`;
+    const percent = calculatePercent(budget.spentAmount, budget.limitAmount);
+
+    return `${readCategoryName(budget.categoryId)}: потрачено ${percent}${NON_BREAKING_SPACE}% лимита`;
 }
 
 function readGoalBarValue(goal: Goal): number {
@@ -100,6 +105,14 @@ function readGoalBarValue(goal: Goal): number {
 
 function readGoalPercent(goal: Goal): string {
     return `${goal.progressPercent}${NON_BREAKING_SPACE}%`;
+}
+
+function readBudgetName(budget: Budget): string {
+    return readCategoryName(budget.categoryId);
+}
+
+function readGoalBarClass(goal: Goal): Record<string, boolean> {
+    return { "summary-list__bar--reached": goal.isReached };
 }
 
 function readGoalLabel(goal: Goal): string {
@@ -117,8 +130,9 @@ function retryLoading(): void {
     <div class="summary-page">
         <header class="page-heading">
             <h1 class="page-heading__title">Сводка</h1>
-            <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
         </header>
+
+        <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
 
         <div v-if="isLoading" class="summary-page__loading" :aria-busy="true" aria-label="Загрузка сводки">
             <template v-if="isLoadingVisible">
@@ -146,29 +160,31 @@ function retryLoading(): void {
                 </div>
             </Message>
 
-            <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
-                <div class="summary-figure">
-                    <p class="summary-figure__label">Общий баланс</p>
-                    <p class="summary-figure__value money">{{ totalBalanceText }}</p>
-                    <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
-                </div>
-                <div class="summary-figure">
-                    <p class="summary-figure__label">Доходы за месяц</p>
-                    <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
-                    <p class="summary-figure__hint">Переводы между своими счетами не входят</p>
-                </div>
-                <div class="summary-figure">
-                    <p class="summary-figure__label">Расходы за месяц</p>
-                    <p class="summary-figure__value money">{{ expenseText }}</p>
-                    <p class="summary-figure__hint">Переводы между своими счетами не входят</p>
-                </div>
-            </section>
+            <div class="summary-figures-block">
+                <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
+                    <div class="summary-figure">
+                        <p class="summary-figure__label">Общий баланс</p>
+                        <p class="summary-figure__value money">{{ totalBalanceText }}</p>
+                        <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
+                    </div>
+                    <div class="summary-figure">
+                        <p class="summary-figure__label">Доходы за месяц</p>
+                        <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
+                    </div>
+                    <div class="summary-figure">
+                        <p class="summary-figure__label">Расходы за месяц</p>
+                        <p class="summary-figure__value money">{{ expenseText }}</p>
+                    </div>
+                </section>
+
+                <p class="summary-figures-block__note">Доходы и расходы за месяц не включают переводы между своими счетами</p>
+            </div>
 
             <section class="summary-panel" aria-labelledby="summary-expenses-title">
                 <h2 id="summary-expenses-title" class="summary-panel__title">Расходы по категориям</h2>
                 <ExpenseChart v-if="expenseSlices.length > 0" :slices="expenseSlices" />
                 <p v-else class="summary-panel__empty">
-                    Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Записать расход</RouterLink>
+                    Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Перейти к операциям</RouterLink>
                 </p>
             </section>
 
@@ -176,14 +192,17 @@ function retryLoading(): void {
                 <section class="summary-panel" aria-labelledby="summary-budgets-title">
                     <div class="summary-panel__heading">
                         <h2 id="summary-budgets-title" class="summary-panel__title">Бюджеты месяца</h2>
-                        <RouterLink :to="BUDGETS_ROUTE">Все бюджеты</RouterLink>
+                        <RouterLink :to="budgetsRoute">Все бюджеты месяца</RouterLink>
                     </div>
 
                     <ul v-if="budgets.length > 0" class="summary-list">
                         <li v-for="budget in budgets" :key="budget.id" class="summary-list__item">
                             <div class="summary-list__line">
-                                <span class="summary-list__name">{{ readCategoryName(budget.categoryId) }}</span>
-                                <span class="money">{{ formatRubles(budget.spentAmount) }} из {{ formatRubles(budget.limitAmount) }}</span>
+                                <span class="summary-list__name" :title="readBudgetName(budget)">{{ readBudgetName(budget) }}</span>
+                                <span>
+                                    <span class="money">{{ formatRubles(budget.spentAmount) }}</span> из
+                                    <span class="money">{{ formatRubles(budget.limitAmount) }}</span>
+                                </span>
                             </div>
                             <ProgressBar
                                 class="summary-list__bar"
@@ -213,17 +232,18 @@ function retryLoading(): void {
                     <ul v-if="goals.length > 0" class="summary-list">
                         <li v-for="goal in goals" :key="goal.id" class="summary-list__item">
                             <div class="summary-list__line">
-                                <span class="summary-list__name">{{ goal.name }}</span>
+                                <span class="summary-list__name" :title="goal.name">{{ goal.name }}</span>
                                 <span class="money">{{ readGoalPercent(goal) }}</span>
                             </div>
                             <ProgressBar
                                 class="summary-list__bar"
+                                :class="readGoalBarClass(goal)"
                                 :value="readGoalBarValue(goal)"
                                 :show-value="false"
                                 :aria-label="readGoalLabel(goal)"
                             />
                             <p v-if="goal.isReached" class="summary-list__note summary-list__note--reached">Цель достигнута</p>
-                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">Срок {{ goal.deadline }} прошёл</p>
+                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">Срок {{ goal.deadline }} вышел</p>
                             <p v-else class="summary-list__note">Осталось {{ formatRubles(goal.remainingAmount) }} до {{ goal.deadline }}</p>
                         </li>
                     </ul>
@@ -296,9 +316,10 @@ function retryLoading(): void {
     font-size: 0.875rem;
 }
 
+/* Колонка не шире экрана: при крупном шрифте браузера 18rem на телефоне не поместились бы */
 .summary-columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
     gap: 1rem;
 }
 
@@ -345,6 +366,21 @@ function retryLoading(): void {
 
 .summary-list__bar--exceeded :deep(.p-progressbar-value) {
     background: var(--color-danger);
+}
+
+.summary-list__bar--reached :deep(.p-progressbar-value) {
+    background: var(--color-success);
+}
+
+/* Пояснение относится к карточкам доходов и расходов, поэтому стоит к ним ближе, чем к следующей панели */
+.summary-figures-block {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.summary-figures-block__note {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
 }
 
 .summary-list__alert {

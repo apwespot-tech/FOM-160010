@@ -1,14 +1,15 @@
-from collections.abc import Iterator
-from datetime import date, datetime, UTC
+from datetime import date
 from decimal import Decimal
 from http import HTTPStatus
 from unittest import mock
 
+from django.db import IntegrityError
 import pytest
 
 from finance_planner.testing import JsonSender
 from ledger.models import Account, Category
 from ledger.tests.factories import make_account, make_operation, make_transfer, read_errors, read_messages
+from planning import services
 from planning.models import Budget
 from users.models import User
 
@@ -18,8 +19,6 @@ BUDGETS_URL = "/api/budgets"
 COPY_URL = "/api/budgets/copy"
 NOVEMBER = date(2026, 11, 1)
 DECEMBER = date(2026, 12, 1)
-# В Екатеринбурге в этот момент уже 1 декабря, а в UTC ещё 30 ноября
-MONTH_EDGE_NOW = datetime(2026, 11, 30, 20, 30, tzinfo=UTC)
 
 
 def make_budget(user: User, category: Category, month: date = NOVEMBER, limit_amount: str = "1000.00") -> Budget:
@@ -32,17 +31,6 @@ def build_budget_url(budget: Budget) -> str:
 
 def read_budget_items(send_json: JsonSender, month: str = "2026-11") -> list[dict[str, object]]:
     return send_json("GET", f"{BUDGETS_URL}?month={month}").json()["items"]
-
-
-@pytest.fixture
-def month_edge_now() -> Iterator[datetime]:
-    with mock.patch("django.utils.timezone.now", return_value=MONTH_EDGE_NOW):
-        yield MONTH_EDGE_NOW
-
-
-@pytest.fixture
-def cafe(db: None) -> Category:
-    return Category.objects.get(user=None, kind="expense", name="Кафе")
 
 
 @pytest.mark.usefixtures("signed_in_user")
@@ -144,13 +132,31 @@ def test_list_budgets_hides_foreign_budgets(send_json: JsonSender, other_user: U
 
 
 @pytest.mark.usefixtures("signed_in_user")
-@pytest.mark.parametrize("month", ["2026-13", "2026-00", "11.2026", "2026-1", "0000-01"])
+@pytest.mark.parametrize("month", ["2026-13", "2026-00", "11.2026", "2026-1"])
 def test_list_budgets_rejects_bad_month(send_json: JsonSender, month: str) -> None:
     response = send_json("GET", f"{BUDGETS_URL}?month={month}")
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert response.json()["detail"][0]["loc"] == ["query", "month"]
     assert read_messages(response) == {"month": "Месяц записывается строкой вида 2026-11"}
+
+
+@pytest.mark.usefixtures("signed_in_user")
+@pytest.mark.parametrize("month", ["0000-01", "1899-12", "3000-01", "9999-12"])
+def test_list_budgets_rejects_month_outside_years(send_json: JsonSender, month: str) -> None:
+    # Декабрь 9999 года раньше доходил до расчёта следующего месяца и давал 500
+    response = send_json("GET", f"{BUDGETS_URL}?month={month}")
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == {"month": "Год должен быть от 1900 до 2999"}
+
+
+@pytest.mark.usefixtures("signed_in_user")
+def test_budget_at_the_last_supported_month(send_json: JsonSender, groceries: Category) -> None:
+    response = send_json("POST", BUDGETS_URL, {"category_id": groceries.id, "month": "2999-12", "limit_amount": "500.00"})
+
+    assert response.status_code == HTTPStatus.CREATED
+    assert read_budget_items(send_json, month="2999-12")[0]["month"] == "2999-12"
 
 
 @pytest.mark.usefixtures("signed_in_user")
@@ -209,12 +215,13 @@ def test_create_budget_rejects_foreign_and_missing_categories(send_json: JsonSen
         ({"month": "2026-13"}, ("month", "planner_format")),
         ({"month": "2026-11-01"}, ("month", "planner_format")),
         ({"month": 202611}, ("month", "planner_format")),
+        ({"month": "9999-12"}, ("month", "planner_format")),
         ({"limit_amount": "0"}, ("limit_amount", "greater_than")),
         ({"limit_amount": 500}, ("limit_amount", "planner_format")),
         ({"category_id": "4"}, ("category_id", "int_type")),
         ({"user_id": 1}, ("user_id", "extra_forbidden")),
     ],
-    ids=["month-13", "month-with-day", "month-number", "limit-zero", "limit-number", "category-string", "extra-field"],
+    ids=["month-13", "month-with-day", "month-number", "month-9999", "limit-zero", "limit-number", "category-string", "extra-field"],
 )
 def test_create_budget_rejects_invalid_input(
     send_json: JsonSender,
@@ -251,6 +258,17 @@ def test_update_budget_keeps_month_and_category(send_json: JsonSender, user: Use
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_errors(response) == [(field_name, "extra_forbidden")]
+
+
+@pytest.mark.usefixtures("signed_in_user")
+def test_update_budget_rejects_null_limit(send_json: JsonSender, user: User, groceries: Category) -> None:
+    budget = make_budget(user, groceries)
+    response = send_json("PATCH", build_budget_url(budget), {"limit_amount": None})
+    budget.refresh_from_db()
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_errors(response) == [("limit_amount", "planner_format")]
+    assert budget.limit_amount == Decimal("1000.00")
 
 
 @pytest.mark.usefixtures("signed_in_user")
@@ -326,6 +344,36 @@ def test_copy_budgets_rejects_same_month(send_json: JsonSender) -> None:
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_messages(response) == {"target_month": "Месяц назначения совпадает с исходным"}
+
+
+@pytest.mark.usefixtures("signed_in_user")
+def test_copy_budgets_rejects_month_outside_years(send_json: JsonSender, user: User, groceries: Category) -> None:
+    # Раньше бюджет записывался, а ответ падал на расчёте следующего месяца с кодом 500
+    make_budget(user, groceries)
+    response = send_json("POST", COPY_URL, {"source_month": "2026-11", "target_month": "9999-12"})
+
+    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+    assert read_messages(response) == {"target_month": "Год должен быть от 1900 до 2999"}
+    assert Budget.objects.count() == 1
+
+
+def test_copy_skips_a_budget_taken_meanwhile(monkeypatch: pytest.MonkeyPatch, user: User, groceries: Category) -> None:
+    # Ту же категорию в другой вкладке заняли между отбором и записью: перенос пропускает её без ошибки
+    make_budget(user, groceries)
+    duplicate_error = IntegrityError("duplicate key")
+    monkeypatch.setattr(Budget.objects, "create", mock.Mock(side_effect=duplicate_error))
+    monkeypatch.setattr(services, "is_budget_taken", mock.Mock(return_value=True))
+
+    assert services.copy_budgets(user, NOVEMBER, DECEMBER) == []
+
+
+def test_copy_raises_an_unexpected_integrity_error(monkeypatch: pytest.MonkeyPatch, user: User, groceries: Category) -> None:
+    make_budget(user, groceries)
+    unexpected_error = IntegrityError("check violation")
+    monkeypatch.setattr(Budget.objects, "create", mock.Mock(side_effect=unexpected_error))
+
+    with pytest.raises(IntegrityError):
+        services.copy_budgets(user, NOVEMBER, DECEMBER)
 
 
 @pytest.mark.usefixtures("signed_in_user")

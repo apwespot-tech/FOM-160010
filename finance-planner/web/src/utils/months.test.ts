@@ -1,6 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { formatMonthName, readMonthBounds, readMonthOfDate, shiftMonth } from "./months";
+import { formatMonthName, formatMonthNameInText, isValidMonth, readMonthBounds, readMonthOfDate, shiftMonth } from "./months";
+
+describe("isValidMonth", () => {
+    it("accepts a month of the supported years", () => {
+        expect(isValidMonth("2026-11")).toBe(true);
+        expect(isValidMonth("2999-12")).toBe(true);
+    });
+
+    it("rejects a month that does not exist or lies outside the years", () => {
+        expect(isValidMonth("2026-13")).toBe(false);
+        expect(isValidMonth("2026-00")).toBe(false);
+        expect(isValidMonth("9999-12")).toBe(false);
+        expect(isValidMonth("2026-1")).toBe(false);
+    });
+});
+
+describe("formatMonthNameInText", () => {
+    it("writes the month in lower case for the middle of a phrase", () => {
+        expect(formatMonthNameInText("2026-11")).toBe("ноябрь 2026");
+    });
+
+    it("leaves a month that does not exist as it is", () => {
+        expect(formatMonthNameInText("2026-13")).toBe("2026-13");
+    });
+});
 
 describe("readMonthOfDate", () => {
     it("keeps the year and the month of a date", () => {

@@ -1,15 +1,10 @@
-import type { Category, CategoryBody, CategoryKind } from "../types/ledger";
+import type { Category, CategoryBody, CategoryInput } from "../types/ledger";
 import { requestJson } from "./apiClient";
 
 const CATEGORIES_ENDPOINT = "/api/categories";
 
 interface CategoryListBody {
     items: CategoryBody[];
-}
-
-export interface CategoryInput {
-    name: string;
-    kind: CategoryKind;
 }
 
 function buildCategoryUrl(categoryId: number): string {

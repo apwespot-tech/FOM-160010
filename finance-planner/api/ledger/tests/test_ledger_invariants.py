@@ -41,6 +41,9 @@ def ledger_steps(draw: strategies.DrawFn) -> LedgerStep:
     return LedgerStep(kind=kind, account_index=account_index, target_index=target_index, amount=amount)
 
 
+LEDGER_STEP_LISTS = strategies.lists(ledger_steps(), min_size=1, max_size=MAX_STEP_COUNT)
+
+
 def sum_amounts(account: Account, kinds: list[str]) -> Decimal:
     total = Operation.objects.filter(account=account, kind__in=kinds).aggregate(total=Sum("amount"))["total"]
 
@@ -87,7 +90,7 @@ class TestLedgerInvariants(TestCase):
             self.assertEqual(operations["transfer_out"].amount, operations["transfer_in"].amount)
 
     @settings(max_examples=EXAMPLE_COUNT, deadline=None)
-    @given(steps=strategies.lists(ledger_steps(), min_size=1, max_size=MAX_STEP_COUNT))
+    @given(steps=LEDGER_STEP_LISTS)
     def test_balances_follow_operations(self, steps: list[LedgerStep]) -> None:
         user = User.objects.create_user("anna", time_zone="Asia/Yekaterinburg")
         accounts = [make_account(user, name=f"Счёт {index}", initial_balance=str(INITIAL_BALANCE)) for index in range(ACCOUNT_COUNT)]
@@ -100,7 +103,8 @@ class TestLedgerInvariants(TestCase):
             self.assert_balances_match_operations(user)
             self.assert_transfers_are_whole(user)
             # Общая сумма меняется только на доходы и расходы, переводы её не трогают
-            self.assertEqual(sum(balances, Decimal("0")), expected_total)
+            balance_total = sum(balances, Decimal("0"))
+            self.assertEqual(balance_total, expected_total)
 
         foreign_owner_count = Operation.objects.filter(user=user).exclude(account__user=user).count()
 

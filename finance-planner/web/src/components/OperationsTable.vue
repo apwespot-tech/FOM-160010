@@ -5,7 +5,7 @@ import DataTable from "primevue/datatable";
 import type { DataTablePageEvent, DataTableSortEvent } from "primevue/datatable";
 import { computed } from "vue";
 
-import type { Account, Category, Operation, OperationSort } from "../types/ledger";
+import type { Account, Category, Operation, OperationKind, OperationSort } from "../types/ledger";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
 
 const DEFAULT_CURRENCY = "RUB";
@@ -14,6 +14,11 @@ const ASCENDING_ORDER = 1;
 const DESCENDING_ORDER = -1;
 const ROWS_PER_PAGE_OPTIONS = [20, 50, 100];
 const MISSING_NAME = "нет данных";
+
+const TRANSFER_DIRECTIONS: Partial<Record<OperationKind, string>> = {
+    transfer_out: "списание",
+    transfer_in: "зачисление",
+};
 
 const props = defineProps<{
     operations: Operation[];
@@ -94,8 +99,12 @@ function readRemovalLabel(operation: Operation): string {
     return `Удалить операцию: ${describeOperation(operation)}`;
 }
 
+// Слово «Перевод» уже есть в начале подписи, поэтому из категории части перевода берётся только направление,
+// а счёт отличает два одинаковых перевода за день
 function readTransferRemovalLabel(operation: Operation): string {
-    return `Удалить перевод целиком: ${describeOperation(operation)}`;
+    const direction = TRANSFER_DIRECTIONS[operation.kind] ?? "";
+
+    return `Удалить перевод целиком: ${direction} от ${operation.date} на ${readAmountText(operation)}, счёт ${readAccountName(operation)}`;
 }
 
 function changePage(event: DataTablePageEvent): void {
@@ -161,7 +170,9 @@ function requestTransferRemoval(operation: Operation): void {
                             <span class="visually-hidden">, по периодическому правилу</span>
                         </span>
                     </span>
-                    <span class="operations-table__details money">{{ data.date }}</span>
+                    <span class="operations-table__details money">
+                        {{ data.date }}<span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
+                    </span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
                     <span v-if="data.note" class="operations-table__details operations-table__note-line" :title="data.note">{{ data.note }}</span>
                 </div>

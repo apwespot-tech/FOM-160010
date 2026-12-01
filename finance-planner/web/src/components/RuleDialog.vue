@@ -21,8 +21,9 @@ import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS } from "../utils/ledgerLabels";
-import { isZeroAmount, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 import { collectRuleChanges, describeSchedule, listDayOptions, RULE_FREQUENCY_OPTIONS } from "../utils/ruleLabels";
+import { isTodayFirstPlanDate, readIsoWeekDay } from "../utils/ruleSchedule";
 
 interface RuleForm {
     name: string;
@@ -58,11 +59,22 @@ const DAY_LABEL_ID = buildLabelId(DAY_INPUT_ID);
 const START_INPUT_ID = "rule-start";
 const END_INPUT_ID = "rule-end";
 const NAME_HINT = "Попадёт в заметку каждой операции правила";
-const MONTH_DAY_HINT = "Если в месяце меньше дней, операция придёт в последний день месяца";
+const MONTH_DAY_HINT = "Если в месяце меньше дней, операция появится в последний день месяца";
 const START_HINT = "За прошедшие дни правило не начисляет: первая операция будет не раньше сегодняшнего дня";
 const END_HINT = "Можно оставить пустым, тогда правило бессрочное";
-const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH} знаков`;
-const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 35000";
+const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
+const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 35${NON_BREAKING_SPACE}000`;
+const TODAY_PLAN_DATE_TEXT = "Сегодня день расписания, поэтому операция за сегодня запишется сразу при сохранении";
+// Сервер не знает, внесён ли уже этот платёж вручную, поэтому подсказка предлагает начать правило со следующего периода
+const NEXT_PERIOD_ADVICE: Record<RuleFrequency, string> = {
+    monthly: "Если операция за этот месяц уже записана вручную, начните правило со следующего месяца",
+    weekly: "Если операция за эту неделю уже записана вручную, начните правило со следующей недели",
+};
+// Сообщение меняется вместе с полями формы, поэтому диктор читает его в паузе, а не перебивает объявление диалога
+const POLITE_NOTICE_PASS_THROUGH = { root: { role: "status", "aria-live": "polite" } };
+const NEXT_DAY_OFFSET = 1;
+// Поля, которые форма показывает: ошибку другого поля сервер вернёт текстом над кнопками
+const SHOWN_FIELD_NAMES = ["name", "account_id", "category_id", "amount", "day", "start_date", "end_date"];
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const END_BEFORE_START_TEXT = "Конец срока не может быть раньше начала";
 
@@ -77,7 +89,7 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useRuleMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
 
 const form = reactive<RuleForm>({
     name: "",
@@ -115,6 +127,19 @@ const startPassThrough = computed(() => {
 });
 
 const endPassThrough = computed(() => ({ pcInputText: { root: describeInput(END_INPUT_ID, "end_date", { hasHint: true }) } }));
+
+// Сегодняшняя плановая дата применяется в том же запросе, что создаёт правило, и диалог предупреждает об этом заранее
+const willApplyToday = computed(() => {
+    const today = readToday();
+
+    if (isEditing.value || form.startDate === null || today === null) {
+        return false;
+    }
+
+    return isTodayFirstPlanDate(form.frequency, form.day, form.startDate, form.endDate, today);
+});
+
+const todayPlanDateText = computed(() => `${TODAY_PLAN_DATE_TEXT}. ${NEXT_PERIOD_ADVICE[form.frequency]}`);
 
 // Расписание и вид после создания не меняются: при правке они показаны справкой
 const scheduleFact = computed(() => {
@@ -162,6 +187,33 @@ function readStartDate(): Date | null {
     return isoDateToLocalDate(rule.startDate);
 }
 
+function readToday(): Date | null {
+    return isoDateToLocalDate(readTodayInTimeZone(props.timeZone));
+}
+
+// Начало по умолчанию завтрашнее: операция за сегодня записывается, только если пользователь сам выберет сегодняшнюю дату.
+// Иначе сохранение без правок сразу начисляло бы платёж, который мог быть уже записан вручную
+function readTomorrow(): Date | null {
+    const today = readToday();
+
+    if (today === null) {
+        return null;
+    }
+
+    return new Date(today.getFullYear(), today.getMonth(), today.getDate() + NEXT_DAY_OFFSET);
+}
+
+// По умолчанию день расписания сегодняшний: число месяца у ежемесячного правила и день недели у еженедельного
+function readDefaultDay(frequency: RuleFrequency): number {
+    const today = readToday();
+
+    if (today === null) {
+        return DEFAULT_DAY;
+    }
+
+    return frequency === "monthly" ? today.getDate() : readIsoWeekDay(today);
+}
+
 function describeAccount(account: Account): string {
     if (account.isArchived) {
         return `${account.name} (в архиве)`;
@@ -183,17 +235,17 @@ function chooseDefaultAccountId(): number | null {
 
 function resetForm(): void {
     const rule = props.rule;
-    const todayDate = isoDateToLocalDate(readTodayInTimeZone(props.timeZone));
     const endDate = rule?.endDate ?? null;
+    const frequency = rule?.frequency ?? DEFAULT_FREQUENCY;
 
     form.name = rule?.name ?? "";
     form.kind = rule?.kind ?? DEFAULT_KIND;
     form.accountId = rule?.accountId ?? chooseDefaultAccountId();
     form.categoryId = rule?.categoryId ?? null;
     form.amount = rule?.amount ?? "";
-    form.frequency = rule?.frequency ?? DEFAULT_FREQUENCY;
-    form.day = rule?.day ?? todayDate?.getDate() ?? DEFAULT_DAY;
-    form.startDate = rule === null ? todayDate : isoDateToLocalDate(rule.startDate);
+    form.frequency = frequency;
+    form.day = rule?.day ?? readDefaultDay(frequency);
+    form.startDate = rule === null ? readTomorrow() : isoDateToLocalDate(rule.startDate);
     form.endDate = endDate === null ? null : isoDateToLocalDate(endDate);
     formError.value = "";
     clearFieldErrors();
@@ -221,14 +273,12 @@ watch(
     },
 );
 
-// У недели всего семь дней: день месяца больше семи при переключении сбрасывается на понедельник
+// Число месяца и день недели значат разное, поэтому при смене периодичности день снова становится сегодняшним
 watch(
     () => form.frequency,
-    () => {
-        const isDayAvailable = dayOptions.value.some((option) => option.value === form.day);
-
-        if (!isDayAvailable) {
-            form.day = DEFAULT_DAY;
+    (frequency) => {
+        if (!isEditing.value) {
+            form.day = readDefaultDay(frequency);
         }
     },
 );
@@ -242,7 +292,9 @@ function checkName(): void {
         return;
     }
 
-    setFieldError("name", form.name.trim().length > NAME_MAX_LENGTH ? NAME_TOO_LONG_TEXT : null);
+    const isTooLong = form.name.trim().length > NAME_MAX_LENGTH;
+
+    setFieldError("name", isTooLong ? NAME_TOO_LONG_TEXT : null);
 }
 
 function checkAccount(): void {
@@ -311,15 +363,18 @@ function close(): void {
 }
 
 function showSaveError(error: unknown): void {
-    const hasServerFieldErrors = error instanceof ApiError && Object.keys(error.fieldErrors).length > 0;
+    const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
 
-    if (hasServerFieldErrors) {
-        replaceFieldErrors(error.fieldErrors);
+    if (hiddenMessages.length > 0) {
+        formError.value = hiddenMessages.join(". ");
 
         return;
     }
 
-    formError.value = describeError(error);
+    if (!hasFieldErrors()) {
+        formError.value = describeError(error);
+    }
 }
 
 async function saveRule(values: RecurringRuleValues): Promise<void> {
@@ -331,9 +386,10 @@ async function saveRule(values: RecurringRuleValues): Promise<void> {
         }
 
         const startDate = localDateToIsoDate(form.startDate);
+        const isTodayApplied = willApplyToday.value;
 
         await createMutation.mutateAsync({ ...values, frequency: form.frequency, day: form.day, startDate });
-        notifySuccess("Правило добавлено");
+        notifySuccess(isTodayApplied ? "Правило добавлено, операция за сегодня записана" : "Правило добавлено");
 
         return;
     }
@@ -513,6 +569,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
+            <Message v-if="willApplyToday" severity="info" :closable="false" :pt="POLITE_NOTICE_PASS_THROUGH">{{ todayPlanDateText }}</Message>
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">

@@ -22,7 +22,7 @@ import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS, isCategoryKind } from "../utils/ledgerLabels";
-import { isZeroAmount, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface OperationForm {
     kind: CategoryKind;
@@ -51,7 +51,7 @@ const NOTE_INPUT_ID = "operation-note";
 const DATE_HINT = "Не позже сегодняшнего дня. Будущие платежи заводятся периодическими правилами";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
-const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH} знаков`;
+const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 
 // Диалог ставит фокус на первый элемент с autofocus. У выбора вида это нажатая кнопка, иначе фокус попал бы на крестик закрытия
 function markPressedKindButton(options: ToggleButtonPassThroughMethodOptions): { autofocus: boolean } {

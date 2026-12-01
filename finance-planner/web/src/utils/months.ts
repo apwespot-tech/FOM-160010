@@ -18,6 +18,9 @@ const MONTHS_PER_YEAR = 12;
 const MONTH_PART_LENGTH = 2;
 const YEAR_PART_LENGTH = 4;
 const ISO_MONTH_LENGTH = 7;
+// Те же пределы года, что проверяет API
+const MIN_YEAR = 1900;
+const MAX_YEAR = 2999;
 
 interface MonthParts {
     year: number;
@@ -31,7 +34,20 @@ function readMonthParts(month: string): MonthParts | null {
         return null;
     }
 
-    return { year: Number(match[1]), monthIndex: Number(match[2]) - 1 };
+    const monthIndex = Number(match[2]) - 1;
+
+    // Строка вида 2026-13 подходит под шаблон, но такого месяца нет
+    if (monthIndex < 0 || monthIndex >= MONTHS_PER_YEAR) {
+        return null;
+    }
+
+    return { year: Number(match[1]), monthIndex };
+}
+
+export function isValidMonth(month: string): boolean {
+    const parts = readMonthParts(month);
+
+    return parts !== null && parts.year >= MIN_YEAR && parts.year <= MAX_YEAR;
 }
 
 function buildMonth(year: number, monthIndex: number): string {
@@ -69,6 +85,11 @@ export function formatMonthName(month: string): string {
     }
 
     return `${MONTH_NAMES[parts.monthIndex]} ${parts.year}`;
+}
+
+// Посреди фразы название месяца пишется со строчной буквы: «месяц: ноябрь 2026»
+export function formatMonthNameInText(month: string): string {
+    return formatMonthName(month).toLowerCase();
 }
 
 export interface MonthBounds {

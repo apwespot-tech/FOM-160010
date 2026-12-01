@@ -20,9 +20,9 @@ export function useGoalsQuery() {
 export function useGoalMutations() {
     const queryClient = useQueryClient();
 
-    // Цель держит счёт: пока она есть, счёт не удаляется, поэтому вместе с целями обновляются счета и сводка
+    // Цели видны на своей странице и в сводке. Баланс и список счетов от цели не меняются, поэтому счета не перезапрашиваются
     async function refreshGoals(): Promise<void> {
-        await refreshQueries(queryClient, [queryKeys.goals, queryKeys.accounts, queryKeys.summary]);
+        await refreshQueries(queryClient, [queryKeys.goals, queryKeys.summary]);
     }
 
     // Ответ 404 значит, что цель уже удалили в другой вкладке: список обновляется, как обещает docs/api.md

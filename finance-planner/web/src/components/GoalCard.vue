@@ -41,7 +41,7 @@ const cardClasses = computed(() => ({
     "goal-card--overdue": props.goal.isOverdue,
 }));
 
-// Срок в этом месяце или уже прошёл: откладывать по месяцам некуда, нужен весь остаток сразу
+// Срок в этом месяце: откладывать по месяцам некуда, нужен весь остаток сразу. Просроченной цели эта строка не показывается
 const scheduleText = computed(() => {
     const monthsLeft = props.goal.monthsLeft;
 
@@ -66,7 +66,7 @@ function requestRemoval(): void {
 <template>
     <article class="goal-card" :class="cardClasses">
         <header class="goal-card__header">
-            <h3 class="goal-card__name" :title="goal.name">{{ goal.name }}</h3>
+            <h2 class="goal-card__name" :title="goal.name">{{ goal.name }}</h2>
             <span class="goal-card__percent money">{{ percentText }}</span>
         </header>
 
@@ -90,7 +90,7 @@ function requestRemoval(): void {
                     <circle cx="8" cy="8" r="6.5" />
                     <path d="M8 4.5V8.5l2.5 1.5" />
                 </svg>
-                <span>Срок {{ goal.deadline }} прошёл</span>
+                <span>Срок {{ goal.deadline }} вышел</span>
             </p>
             <p class="goal-card__detail">Осталось накопить <span class="money">{{ remainingText }}</span></p>
             <p v-if="!goal.isOverdue" class="goal-card__detail">{{ scheduleText }}</p>

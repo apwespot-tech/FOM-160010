@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecurringRule } from "../types/recurring";
+import { NON_BREAKING_SPACE } from "./money";
 import { collectRuleChanges, describeSchedule, listDayOptions } from "./ruleLabels";
 
 const RULE: RecurringRule = {
@@ -21,8 +22,13 @@ const RULE: RecurringRule = {
 
 describe("describeSchedule", () => {
     it("names the day of a monthly rule and warns about short months", () => {
-        expect(describeSchedule("monthly", 5)).toBe("Каждый месяц, 5 числа");
-        expect(describeSchedule("monthly", 31)).toBe("Каждый месяц, 31 числа или в последний день короткого месяца");
+        expect(describeSchedule("monthly", 5)).toBe(`Каждый месяц, 5${NON_BREAKING_SPACE}числа`);
+        expect(describeSchedule("monthly", 31)).toBe(`Каждый месяц, 31${NON_BREAKING_SPACE}числа или в последний день короткого месяца`);
+    });
+
+    it("warns about short months only from the 29th", () => {
+        expect(describeSchedule("monthly", 28)).toBe(`Каждый месяц, 28${NON_BREAKING_SPACE}числа`);
+        expect(describeSchedule("monthly", 29)).toBe(`Каждый месяц, 29${NON_BREAKING_SPACE}числа или в последний день короткого месяца`);
     });
 
     it("names the week day of a weekly rule starting from Monday", () => {
@@ -44,6 +50,12 @@ describe("collectRuleChanges", () => {
 
     it("sends nothing when the form is unchanged", () => {
         expect(collectRuleChanges(RULE, unchangedValues)).toEqual({});
+    });
+
+    it("sends a cleared end date as null", () => {
+        const endingRule = { ...RULE, endDate: "2027-12-31" };
+
+        expect(collectRuleChanges(endingRule, unchangedValues)).toEqual({ endDate: null });
     });
 
     it("sends only the changed fields", () => {

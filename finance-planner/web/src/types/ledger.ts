@@ -64,6 +64,11 @@ export interface Category {
     isCommon: boolean;
 }
 
+export interface CategoryInput {
+    name: string;
+    kind: CategoryKind;
+}
+
 export interface OperationBody {
     id: number;
     kind: OperationKind;
