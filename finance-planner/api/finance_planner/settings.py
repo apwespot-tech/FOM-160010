@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "ninja",
     "users",
     "ledger",
+    "planning",
 ]
 
 AUTH_USER_MODEL = "users.User"

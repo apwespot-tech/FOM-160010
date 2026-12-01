@@ -6,6 +6,7 @@ import { useConfirm } from "primevue/useconfirm";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
+import CategoriesDialog from "../components/CategoriesDialog.vue";
 import OperationDialog from "../components/OperationDialog.vue";
 import OperationFilters from "../components/OperationFilters.vue";
 import OperationsTable from "../components/OperationsTable.vue";
@@ -65,6 +66,7 @@ const pageSize = ref(DEFAULT_PAGE_SIZE);
 const sort = ref<OperationSort>(DEFAULT_SORT);
 const isDialogOpen = ref(false);
 const isTransferDialogOpen = ref(false);
+const isCategoriesDialogOpen = ref(false);
 const editedOperation = ref<Operation | null>(null);
 
 const listParameters = computed<OperationListParameters>(() => ({
@@ -163,6 +165,10 @@ function openTransferDialog(): void {
     isTransferDialogOpen.value = true;
 }
 
+function openCategoriesDialog(): void {
+    isCategoriesDialogOpen.value = true;
+}
+
 function retryLoading(): void {
     void refetch();
     void accountsQuery.refetch();
@@ -245,6 +251,7 @@ function confirmTransferRemoval(operation: Operation): void {
                     :aria-describedby="transferHintId"
                     @click="openTransferDialog"
                 />
+                <Button label="Категории" severity="secondary" outlined :disabled="isReferenceLoading" @click="openCategoriesDialog" />
             </div>
             <p v-if="isTransferHintVisible" :id="TRANSFER_HINT_ID" class="page-heading__hint">
                 Перевод станет доступен, когда появится второй действующий счёт
@@ -339,6 +346,7 @@ function confirmTransferRemoval(operation: Operation): void {
         />
 
         <TransferDialog v-model:visible="isTransferDialogOpen" :accounts="accounts" :time-zone="timeZone" />
+        <CategoriesDialog v-model:visible="isCategoriesDialogOpen" :categories="categories" />
     </div>
 </template>
 

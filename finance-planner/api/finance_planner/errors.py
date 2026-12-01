@@ -9,6 +9,7 @@ from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, Throttled, ValidationError
 
 from ledger.services import AccountInUseError, CategoryInUseError, CommonCategoryError, LedgerRuleError, TransferOperationError
+from planning.services import PlanningRuleError
 from users.api import CsrfTokenError
 from users.services import InvalidCredentialsError, UserRuleError
 
@@ -91,7 +92,7 @@ def build_rule_error(field_name: str, message: str) -> dict[str, object]:
     return {"type": "planner_rule", "loc": ["body", "payload", field_name], "msg": message}
 
 
-def handle_rule_error(request: HttpRequest, error: UserRuleError | LedgerRuleError, api: NinjaAPI) -> HttpResponse:
+def handle_rule_error(request: HttpRequest, error: UserRuleError | LedgerRuleError | PlanningRuleError, api: NinjaAPI) -> HttpResponse:
     field_errors = [build_rule_error(field_name, message) for field_name, message in error.field_errors]
 
     return handle_validation_error(request, ValidationError(field_errors), api)
@@ -113,4 +114,5 @@ def register_error_handlers(api: NinjaAPI) -> None:
     api.add_exception_handler(ValidationError, partial(handle_validation_error, api=api))
     api.add_exception_handler(UserRuleError, partial(handle_rule_error, api=api))
     api.add_exception_handler(LedgerRuleError, partial(handle_rule_error, api=api))
+    api.add_exception_handler(PlanningRuleError, partial(handle_rule_error, api=api))
     api.add_exception_handler(Exception, partial(handle_unexpected_error, api=api))

@@ -1,0 +1,71 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
+import { computed } from "vue";
+import type { Ref } from "vue";
+
+import { ApiError } from "../services/apiClient";
+import { copyBudgets, createBudget, deleteBudget, fetchBudgets, updateBudgetLimit } from "../services/budgetsApi";
+import { queryKeys, refreshQueries } from "../services/queryKeys";
+
+interface BudgetLimitChange {
+    budgetId: number;
+    limitAmount: string;
+}
+
+interface BudgetCopy {
+    sourceMonth: string;
+    targetMonth: string;
+}
+
+export function useBudgetsQuery(month: Ref<string>) {
+    // Месяц входит в ключ: при смене месяца список запрашивается заново, а уже открытые месяцы берутся из кэша
+    const queryKey = computed(() => [...queryKeys.budgets, month.value]);
+
+    return useQuery({
+        queryKey,
+        queryFn: () => fetchBudgets(month.value),
+    });
+}
+
+export function useBudgetMutations() {
+    const queryClient = useQueryClient();
+
+    async function refreshBudgets(): Promise<void> {
+        await refreshQueries(queryClient, [queryKeys.budgets]);
+    }
+
+    // Ответ 404 значит, что бюджет уже удалили в другой вкладке: список обновляется, как обещает docs/api.md
+    async function refreshAfterMissing(error: Error): Promise<void> {
+        if (error instanceof ApiError && error.code === "not_found") {
+            await refreshBudgets();
+        }
+    }
+
+    const createMutation = useMutation({
+        mutationFn: createBudget,
+        onSuccess: refreshBudgets,
+    });
+
+    const updateMutation = useMutation({
+        mutationFn: ({ budgetId, limitAmount }: BudgetLimitChange) => updateBudgetLimit(budgetId, limitAmount),
+        onSuccess: refreshBudgets,
+        onError: refreshAfterMissing,
+    });
+
+    const deleteMutation = useMutation({
+        mutationFn: deleteBudget,
+        onSuccess: refreshBudgets,
+        onError: refreshAfterMissing,
+    });
+
+    const copyMutation = useMutation({
+        mutationFn: ({ sourceMonth, targetMonth }: BudgetCopy) => copyBudgets(sourceMonth, targetMonth),
+        onSuccess: refreshBudgets,
+    });
+
+    return {
+        copyMutation,
+        createMutation,
+        deleteMutation,
+        updateMutation,
+    };
+}
