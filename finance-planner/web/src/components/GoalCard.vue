@@ -115,8 +115,10 @@ function requestRemoval(): void {
 </template>
 
 <style scoped>
+/* Колонка задана явно: неявная колонка сетки росла бы по самому длинному названию и выталкивала карточку за край */
 .goal-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
     min-width: 0;
     padding: 1.125rem 1.25rem;

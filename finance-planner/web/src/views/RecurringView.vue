@@ -94,6 +94,15 @@ function readNextDateText(rule: RecurringRule): string {
     return rule.isActive ? "Срок вышел" : "Выключено";
 }
 
+// На узком экране дата идёт строкой под названием, поэтому к ней добавляется подпись колонки
+function readNextDateDetail(rule: RecurringRule): string {
+    if (rule.nextDate !== null) {
+        return `Следующая дата ${rule.nextDate}`;
+    }
+
+    return readNextDateText(rule);
+}
+
 function readToggleLabel(rule: RecurringRule): string {
     return `Правило «${rule.name}» включено`;
 }
@@ -202,7 +211,11 @@ function confirmRemoval(rule: RecurringRule): void {
                         <div class="rules-table__rule">
                             <span class="rules-table__name" :title="data.name">{{ data.name }}</span>
                             <span class="rules-table__details">{{ readCategoryName(data) }}, {{ readAccountName(data) }}</span>
+                            <span class="rules-table__narrow rules-table__amount money" :class="readAmountClass(data)">
+                                {{ readAmountText(data) }}
+                            </span>
                             <span class="rules-table__details rules-table__narrow">{{ readScheduleText(data) }}</span>
+                            <span class="rules-table__details rules-table__narrow">{{ readNextDateDetail(data) }}</span>
                         </div>
                     </template>
                 </Column>
@@ -211,19 +224,23 @@ function confirmRemoval(rule: RecurringRule): void {
                     <template #body="{ data }">{{ readScheduleText(data) }}</template>
                 </Column>
 
-                <Column header="Сумма" header-class="rules-table__amount-header" body-class="rules-table__amount-cell">
+                <Column
+                    header="Сумма"
+                    header-class="rules-table__amount-header rules-table__wide"
+                    body-class="rules-table__amount-cell rules-table__wide"
+                >
                     <template #body="{ data }">
                         <span class="rules-table__amount money" :class="readAmountClass(data)">{{ readAmountText(data) }}</span>
                     </template>
                 </Column>
 
-                <Column header="Следующая дата" header-class="rules-table__date">
+                <Column header="Следующая дата" header-class="rules-table__date rules-table__wide" body-class="rules-table__wide">
                     <template #body="{ data }">
                         <span class="money">{{ readNextDateText(data) }}</span>
                     </template>
                 </Column>
 
-                <Column header="Включено">
+                <Column header="Включено" header-class="rules-table__switch-header">
                     <template #body="{ data }">
                         <ToggleSwitch
                             :model-value="data.isActive"
@@ -313,6 +330,12 @@ function confirmRemoval(rule: RecurringRule): void {
     vertical-align: middle;
 }
 
+/* Поля ячеек поуже, чем по умолчанию в PrimeVue: шесть колонок помещаются на планшете без прокрутки вбок */
+.rules-table :deep(.p-datatable-tbody > tr > td),
+.rules-table :deep(.p-datatable-thead > tr > th) {
+    padding-inline: 0.625rem;
+}
+
 .rules-table__rule {
     display: grid;
     gap: 0.125rem;
@@ -352,12 +375,13 @@ function confirmRemoval(rule: RecurringRule): void {
     color: var(--color-success);
 }
 
+/* Заголовок переносится на две строки, а сами даты нет: так таблица помещается на планшете без прокрутки вбок */
 .rules-table :deep(.rules-table__date) {
-    white-space: nowrap;
+    min-width: 7rem;
 }
 
 .rules-table :deep(.rules-table__actions-header) {
-    width: 5.5rem;
+    width: 4.5rem;
 }
 
 .rules-table__actions {
@@ -385,13 +409,23 @@ function confirmRemoval(rule: RecurringRule): void {
         display: block;
     }
 
+    /* Подпись колонки шире самого переключателя: на узком экране она остаётся только для экранного диктора */
+    .rules-table :deep(.rules-table__switch-header) .p-datatable-column-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
     .rules-table :deep(.p-datatable-tbody > tr > td),
     .rules-table :deep(.p-datatable-thead > tr > th) {
         padding: 0.625rem 0.25rem;
     }
 
     .rules-table__name {
-        max-width: 9rem;
+        max-width: 11rem;
     }
 
     .rules-table__actions {

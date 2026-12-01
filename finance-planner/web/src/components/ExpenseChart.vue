@@ -158,6 +158,7 @@ onUnmounted(() => {
 
 .expense-chart__legend {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.375rem;
     margin: 0;
     padding: 0;

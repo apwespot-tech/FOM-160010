@@ -255,9 +255,11 @@ function retryLoading(): void {
     gap: 1rem;
 }
 
+/* Колонки заданы явно: неявная колонка сетки росла бы по самому длинному названию и выталкивала панель за край */
 .summary-figure,
 .summary-panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 0.375rem;
     min-width: 0;
@@ -318,6 +320,7 @@ function retryLoading(): void {
 
 .summary-list__item {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.375rem;
 }
 

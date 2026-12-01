@@ -378,9 +378,10 @@ function requestTransferRemoval(operation: Operation): void {
         width: auto;
     }
 
+    /* На ширине 320 px шестизначная сумма, подпись перевода и две кнопки занимают всю строку: поля ячеек и кнопок поуже */
     .operations-table :deep(.p-datatable-tbody > tr > td),
     .operations-table :deep(.p-datatable-thead > tr > th) {
-        padding: 0.625rem 0.25rem;
+        padding: 0.625rem 0.125rem;
     }
 
     .operations-table__note-line {
@@ -388,11 +389,16 @@ function requestTransferRemoval(operation: Operation): void {
     }
 
     .operations-table__amount {
-        font-size: 0.9375rem;
+        font-size: 0.875rem;
     }
 
     .operations-table__actions {
         gap: 0;
+    }
+
+    .operations-table__actions :deep(.p-button) {
+        width: 1.75rem;
+        height: 1.75rem;
     }
 
     .operations-table :deep(.operations-table__actions-header) {
