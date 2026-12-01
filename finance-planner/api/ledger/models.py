@@ -81,6 +81,11 @@ class OperationQuerySet(models.QuerySet):
         return self.filter(user=user)
 
 
+class TransferQuerySet(models.QuerySet):
+    def for_user(self, user: AbstractBaseUser) -> TransferQuerySet:
+        return self.filter(user=user)
+
+
 class Account(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="accounts", verbose_name="владелец")
     name = models.CharField("название", max_length=ACCOUNT_NAME_MAX_LENGTH)
@@ -157,6 +162,8 @@ class Transfer(models.Model):
     date = models.DateField("дата")
     note = models.CharField("заметка", max_length=NOTE_MAX_LENGTH, blank=True, default="")
     created_at = models.DateTimeField("создан", auto_now_add=True)
+
+    objects = TransferQuerySet.as_manager()
 
     class Meta:
         verbose_name = "перевод"

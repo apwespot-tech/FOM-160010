@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 
-from ledger.models import Account, Category, DEFAULT_CURRENCY, Operation
+from ledger.models import Account, Category, DEFAULT_CURRENCY, Operation, OperationKind, Transfer
 from users.models import User
 
 ACCOUNT_NOT_FOUND_MESSAGE = "Счёт не найден"
@@ -14,6 +14,9 @@ CATEGORY_NOT_FOUND_MESSAGE = "Категория не найдена"
 CATEGORY_KIND_MISMATCH_MESSAGE = "Вид категории не совпадает с видом операции"
 CATEGORY_NAME_TAKEN_MESSAGE = "Категория с таким названием уже есть"
 FUTURE_DATE_MESSAGE = "Дата не может быть позже сегодняшнего дня"
+TRANSFER_SAME_ACCOUNT_MESSAGE = "Счёт зачисления совпадает со счётом списания"
+TRANSFER_CURRENCY_MISMATCH_MESSAGE = "Перевод между счетами в разных валютах пока недоступен"
+TRANSFER_AMOUNT_MISMATCH_MESSAGE = "При одной валюте сумма зачисления равна сумме списания"
 
 FieldErrors = list[tuple[str, str]]
 
@@ -146,12 +149,12 @@ def find_visible_category(user: User, category_id: int) -> Category | None:
     return Category.objects.visible_to(user).filter(id=category_id).first()
 
 
-def check_selected_account(account: Account | None) -> FieldErrors:
+def check_selected_account(account: Account | None, field_name: str = "account_id") -> FieldErrors:
     if account is None:
-        return [("account_id", ACCOUNT_NOT_FOUND_MESSAGE)]
+        return [(field_name, ACCOUNT_NOT_FOUND_MESSAGE)]
 
     if account.is_archived:
-        return [("account_id", ACCOUNT_ARCHIVED_MESSAGE)]
+        return [(field_name, ACCOUNT_ARCHIVED_MESSAGE)]
 
     return []
 
@@ -276,3 +279,85 @@ def delete_operation(operation: Operation) -> None:
         raise TransferOperationError
 
     operation.delete()
+
+
+def lock_own_accounts(user: User, account_ids: set[int]) -> dict[int, Account]:
+    # Строки блокируются по возрастанию id, поэтому два встречных перевода не ждут друг друга бесконечно.
+    # Баланс здесь не считается: PostgreSQL не разрешает FOR UPDATE вместе с агрегатом
+    locked_accounts = Account.objects.select_for_update().filter(user=user, id__in=account_ids).order_by("id")
+
+    return {account.id: account for account in locked_accounts}
+
+
+def check_transfer_accounts(from_account: Account | None, to_account: Account | None, is_same_account: bool) -> FieldErrors:
+    field_errors = check_selected_account(from_account, "from_account_id")
+
+    if is_same_account:
+        field_errors.append(("to_account_id", TRANSFER_SAME_ACCOUNT_MESSAGE))
+
+        return field_errors
+
+    field_errors.extend(check_selected_account(to_account, "to_account_id"))
+
+    # Счета в разных валютах появятся вместе с курсами Банка России, тогда у перевода будут две суммы
+    if not field_errors and from_account.currency != to_account.currency:
+        field_errors.append(("to_account_id", TRANSFER_CURRENCY_MISMATCH_MESSAGE))
+
+    return field_errors
+
+
+def check_transfer_amounts(amount_out: Decimal, amount_in: Decimal | None) -> FieldErrors:
+    if amount_in is not None and amount_in != amount_out:
+        return [("amount_in", TRANSFER_AMOUNT_MISMATCH_MESSAGE)]
+
+    return []
+
+
+def create_transfer_operation(transfer: Transfer, account: Account, kind: str, amount: Decimal) -> Operation:
+    return Operation.objects.create(
+        user_id=transfer.user_id,
+        account=account,
+        kind=kind,
+        amount=amount,
+        date=transfer.date,
+        note=transfer.note,
+        transfer=transfer,
+    )
+
+
+def transfer_money(
+    user: User,
+    from_account_id: int,
+    to_account_id: int,
+    amount_out: Decimal,
+    amount_in: Decimal | None,
+    transfer_date: date,
+    note: str,
+) -> Transfer:
+    # Перевод и обе его операции пишутся одной транзакцией: сбой посередине не оставит половины перевода.
+    # Блокировка держит проверенные счета до конца транзакции: их не перенесут в архив и не удалят, пока перевод не записан
+    with transaction.atomic():
+        accounts_by_id = lock_own_accounts(user, {from_account_id, to_account_id})
+        from_account = accounts_by_id.get(from_account_id)
+        to_account = accounts_by_id.get(to_account_id)
+        is_same_account = from_account_id == to_account_id
+        field_errors = check_transfer_accounts(from_account, to_account, is_same_account)
+        field_errors.extend(check_transfer_amounts(amount_out, amount_in))
+        field_errors.extend(check_operation_date(user, transfer_date))
+        raise_if_errors(field_errors)
+
+        # Владелец берётся из проверенного счёта, а при одной валюте зачислено ровно столько, сколько списано
+        transfer = Transfer.objects.create(
+            user_id=from_account.user_id,
+            from_account=from_account,
+            to_account=to_account,
+            amount_out=amount_out,
+            amount_in=amount_out,
+            date=transfer_date,
+            note=note,
+        )
+
+        create_transfer_operation(transfer, from_account, OperationKind.TRANSFER_OUT, amount_out)
+        create_transfer_operation(transfer, to_account, OperationKind.TRANSFER_IN, amount_out)
+
+    return transfer

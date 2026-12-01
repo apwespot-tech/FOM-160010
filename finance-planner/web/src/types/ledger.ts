@@ -123,3 +123,35 @@ export interface OperationInput {
 
 export type OperationValues = Omit<OperationInput, "kind">;
 export type OperationChanges = Partial<OperationValues>;
+
+export interface TransferBody {
+    id: number;
+    from_account_id: number;
+    to_account_id: number;
+    amount_out: string;
+    amount_in: string;
+    exchange_difference: string;
+    date: string;
+    note: string;
+    created_at: string;
+}
+
+export interface Transfer {
+    id: number;
+    fromAccountId: number;
+    toAccountId: number;
+    amountOut: string;
+    amountIn: string;
+    exchangeDifference: string;
+    date: string;
+    note: string;
+    createdAt: string;
+}
+
+export interface TransferInput {
+    fromAccountId: number;
+    toAccountId: number;
+    amountOut: string;
+    date: string;
+    note: string;
+}

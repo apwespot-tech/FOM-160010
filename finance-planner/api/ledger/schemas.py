@@ -114,6 +114,7 @@ OperationKindValue = Literal["income", "expense", "transfer_out", "transfer_in"]
 OperationSort = Literal["-date", "date"]
 
 OPERATION_EXAMPLE = {"kind": "expense", "account_id": 3, "category_id": 4, "amount": "1250.50", "date": "2026-11-18", "note": "Продукты на неделю"}
+TRANSFER_EXAMPLE = {"from_account_id": 3, "to_account_id": 5, "amount_out": "5000.00", "date": "2026-11-15", "note": "В копилку"}
 
 
 class AccountCreateInput(StrictInput):
@@ -204,6 +205,31 @@ class OperationOut(Schema):
     date: date
     note: str
     transfer_id: int | None
+    created_at: datetime
+
+
+class TransferCreateInput(StrictInput):
+    model_config = ConfigDict(json_schema_extra={"examples": [TRANSFER_EXAMPLE]})
+
+    from_account_id: StrictId
+    to_account_id: StrictId
+    amount_out: PositiveAmount
+    # None значит, что сумму зачисления не прислали: при одной валюте она равна сумме списания. Тип без None нарочно,
+    # как у полей PATCH: явный null не пройдёт проверку
+    amount_in: PositiveAmount = None
+    date: PlannerDate
+    note: NoteText = ""
+
+
+class TransferOut(Schema):
+    id: int
+    from_account_id: int
+    to_account_id: int
+    amount_out: MoneyOut
+    amount_in: MoneyOut
+    exchange_difference: MoneyOut
+    date: date
+    note: str
     created_at: datetime
 
 

@@ -5,7 +5,7 @@ from ninja import Query, Router, Status
 from ninja.pagination import PageNumberPagination, paginate
 
 from ledger import services
-from ledger.models import Account, Category, Operation
+from ledger.models import Account, Category, Operation, Transfer
 from ledger.schemas import (
     AccountCreateInput,
     AccountListOut,
@@ -21,16 +21,18 @@ from ledger.schemas import (
     OperationOut,
     OperationSort,
     OperationUpdateInput,
+    TransferCreateInput,
+    TransferOut,
 )
 
-OPERATIONS_PAGE_SIZE = 50
-OPERATIONS_MAX_PAGE_SIZE = 100
+LIST_PAGE_SIZE = 50
+LIST_MAX_PAGE_SIZE = 100
 
 # При равной дате порядок задаёт id в том же направлении, иначе строки одного дня менялись бы местами между страницами
 OPERATION_ORDERINGS = {"-date": ("-date", "-id"), "date": ("date", "id")}
 
 
-class OperationPagination(PageNumberPagination):
+class LedgerPagination(PageNumberPagination):
     # Страница за концом списка отдаёт пустой список без запроса строк: огромный номер страницы
     # иначе превратился бы в OFFSET больше bigint, и PostgreSQL ответил бы ошибкой
     def paginate_queryset(
@@ -54,6 +56,7 @@ class OperationPagination(PageNumberPagination):
 accounts_router = Router(tags=["Счета"])
 categories_router = Router(tags=["Категории"])
 operations_router = Router(tags=["Операции"])
+transfers_router = Router(tags=["Переводы"])
 
 
 @accounts_router.get("", response={200: AccountListOut}, summary="Счета с балансами и общий баланс")
@@ -133,7 +136,7 @@ def delete_category(request: HttpRequest, category_id: int) -> Status[None]:
 
 
 @operations_router.get("", response=list[OperationOut], summary="История операций с фильтрами")
-@paginate(OperationPagination, page_size=OPERATIONS_PAGE_SIZE, max_page_size=OPERATIONS_MAX_PAGE_SIZE)
+@paginate(LedgerPagination, page_size=LIST_PAGE_SIZE, max_page_size=LIST_MAX_PAGE_SIZE)
 def list_operations(request: HttpRequest, filters: Query[OperationFilter], sort: OperationSort = "-date") -> QuerySet[Operation]:
     operations = filters.filter(Operation.objects.for_user(request.user))
     ordering = OPERATION_ORDERINGS[sort]
@@ -174,5 +177,40 @@ def update_operation(request: HttpRequest, operation_id: int, payload: Operation
 def delete_operation(request: HttpRequest, operation_id: int) -> Status[None]:
     operation = get_object_or_404(Operation.objects.for_user(request.user), id=operation_id)
     services.delete_operation(operation)
+
+    return Status(204, None)
+
+
+@transfers_router.get("", response=list[TransferOut], summary="Переводы постранично")
+@paginate(LedgerPagination, page_size=LIST_PAGE_SIZE, max_page_size=LIST_MAX_PAGE_SIZE)
+def list_transfers(request: HttpRequest) -> QuerySet[Transfer]:
+    return Transfer.objects.for_user(request.user).order_by("-date", "-id")
+
+
+@transfers_router.post("", response={201: TransferOut}, summary="Перевести между своими счетами")
+def create_transfer(request: HttpRequest, payload: TransferCreateInput) -> Status[Transfer]:
+    transfer = services.transfer_money(
+        request.user,
+        from_account_id=payload.from_account_id,
+        to_account_id=payload.to_account_id,
+        amount_out=payload.amount_out,
+        amount_in=payload.amount_in,
+        transfer_date=payload.date,
+        note=payload.note,
+    )
+
+    return Status(201, transfer)
+
+
+@transfers_router.get("/{transfer_id}", response={200: TransferOut}, summary="Один перевод")
+def read_transfer(request: HttpRequest, transfer_id: int) -> Transfer:
+    return get_object_or_404(Transfer.objects.for_user(request.user), id=transfer_id)
+
+
+@transfers_router.delete("/{transfer_id}", response={204: None}, summary="Удалить перевод вместе с его операциями")
+def delete_transfer(request: HttpRequest, transfer_id: int) -> Status[None]:
+    transfer = get_object_or_404(Transfer.objects.for_user(request.user), id=transfer_id)
+    # Обе операции перевода Django удаляет каскадом в той же транзакции, что и сам перевод
+    transfer.delete()
 
     return Status(204, None)

@@ -4,7 +4,7 @@ import type { Ref } from "vue";
 
 import { ApiError } from "../services/apiClient";
 import { createOperation, deleteOperation, fetchOperations, updateOperation } from "../services/operationsApi";
-import { queryKeys } from "../services/queryKeys";
+import { ledgerDependentKeys, queryKeys, refreshQueries } from "../services/queryKeys";
 import type { OperationChanges, OperationListParameters } from "../types/ledger";
 
 interface OperationUpdate {
@@ -27,12 +27,8 @@ export function useOperationsQuery(parameters: Ref<OperationListParameters>) {
 export function useOperationMutations() {
     const queryClient = useQueryClient();
 
-    // Операция меняет и историю, и балансы счетов, поэтому устаревают оба списка
     async function refreshLedger(): Promise<void> {
-        await Promise.all([
-            queryClient.invalidateQueries({ queryKey: queryKeys.operations }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.accounts }),
-        ]);
+        await refreshQueries(queryClient, ledgerDependentKeys);
     }
 
     // Ответ 404 значит, что операцию уже удалили в другой вкладке: список обновляется, как обещает docs/api.md

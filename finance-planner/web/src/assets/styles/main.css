@@ -125,6 +125,18 @@ a:focus-visible {
     letter-spacing: -0.01em;
 }
 
+.page-heading__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.page-heading__hint {
+    flex-basis: 100%;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+}
+
 .visually-hidden {
     position: absolute;
     width: 1px;

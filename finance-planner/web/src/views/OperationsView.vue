@@ -9,17 +9,19 @@ import { RouterLink } from "vue-router";
 import OperationDialog from "../components/OperationDialog.vue";
 import OperationFilters from "../components/OperationFilters.vue";
 import OperationsTable from "../components/OperationsTable.vue";
+import TransferDialog from "../components/TransferDialog.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { useOperationMutations, useOperationsQuery } from "../composables/useOperations";
+import { useTransferMutations } from "../composables/useTransfers";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { Operation, OperationFilters as OperationFilterValues, OperationListParameters, OperationSort } from "../types/ledger";
 import { formatOperationAmount } from "../utils/ledgerLabels";
-import { DEFAULT_GROUPING_DIGITS } from "../utils/money";
+import { DEFAULT_GROUPING_DIGITS, formatMoney } from "../utils/money";
 import type { MoneyFormatOptions } from "../utils/money";
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -30,6 +32,8 @@ const DEFAULT_CURRENCY = "RUB";
 const ACCOUNTS_ROUTE = { name: "accounts" };
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
+const TRANSFER_HINT_ID = "operations-transfer-hint";
+const MIN_TRANSFER_ACCOUNT_COUNT = 2;
 // В тексте подтверждения сумма пишется как в предложении: четырёхзначные числа слитно, в отличие от столбца таблицы
 const SENTENCE_MONEY_FORMAT: MoneyFormatOptions = { groupingDigits: DEFAULT_GROUPING_DIGITS };
 // Справку о счетах в архиве диктор читает при каждом открытии страницы, поэтому она не прерывает его, а ждёт паузы
@@ -51,13 +55,16 @@ const { notifyError, notifySuccess } = useNotifier();
 const accountsQuery = useAccountsQuery();
 const categoriesQuery = useCategoriesQuery();
 const { deleteMutation } = useOperationMutations();
+const { deleteMutation: deleteTransferMutation } = useTransferMutations();
 const { busyIds: busyOperationIds, markBusy, releaseBusy } = useBusyIds();
+const { busyIds: busyTransferIds, markBusy: markTransferBusy, releaseBusy: releaseTransferBusy } = useBusyIds();
 
 const filters = ref<OperationFilterValues>(createEmptyFilters());
 const page = ref(FIRST_PAGE);
 const pageSize = ref(DEFAULT_PAGE_SIZE);
 const sort = ref<OperationSort>(DEFAULT_SORT);
 const isDialogOpen = ref(false);
+const isTransferDialogOpen = ref(false);
 const editedOperation = ref<Operation | null>(null);
 
 const listParameters = computed<OperationListParameters>(() => ({
@@ -76,7 +83,12 @@ const totalCount = computed(() => data.value?.count ?? 0);
 const firstRowIndex = computed(() => (page.value - FIRST_PAGE) * pageSize.value);
 const timeZone = computed(() => session.currentUser?.timeZone ?? FALLBACK_TIME_ZONE);
 const hasAccounts = computed(() => accounts.value.length > 0);
-const hasActiveAccounts = computed(() => accounts.value.some((account) => !account.isArchived));
+const activeAccountCount = computed(() => accounts.value.filter((account) => !account.isArchived).length);
+const hasActiveAccounts = computed(() => activeAccountCount.value > 0);
+const canTransfer = computed(() => activeAccountCount.value >= MIN_TRANSFER_ACCOUNT_COUNT);
+// Подсказка объясняет недоступную кнопку перевода, когда действующий счёт один: без второго переводить некуда
+const isTransferHintVisible = computed(() => activeAccountCount.value === 1);
+const transferHintId = computed(() => (isTransferHintVisible.value ? TRANSFER_HINT_ID : undefined));
 const hasActiveFilters = computed(() => Object.values(filters.value).some((value) => value !== null));
 const hasOperations = computed(() => totalCount.value > 0);
 
@@ -85,7 +97,7 @@ const isReferenceLoading = computed(() => accountsQuery.isPending.value || categ
 const isReferenceLoadingVisible = useDelayedFlag(isReferenceLoading);
 const isOperationsLoadingVisible = useDelayedFlag(isPending);
 // Затемнение таблицы ждёт 400 мс, как и другие индикаторы, и держится, пока удаляется строка
-const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value);
+const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
 const isTableBusyVisible = useDelayedFlag(isTableBusy);
 
 // Сорвавшееся фоновое обновление не прячет уже загруженные данные: они остаются на экране с пометкой
@@ -147,6 +159,10 @@ function openEditDialog(operation: Operation): void {
     isDialogOpen.value = true;
 }
 
+function openTransferDialog(): void {
+    isTransferDialogOpen.value = true;
+}
+
 function retryLoading(): void {
     void refetch();
     void accountsQuery.refetch();
@@ -179,13 +195,60 @@ function confirmRemoval(operation: Operation): void {
         accept: () => void removeOperation(operation),
     });
 }
+
+async function removeTransfer(transferId: number): Promise<void> {
+    markTransferBusy(transferId);
+
+    try {
+        await deleteTransferMutation.mutateAsync(transferId);
+        notifySuccess("Перевод удалён");
+    } catch (removalError) {
+        notifyError(removalError);
+    } finally {
+        releaseTransferBusy(transferId);
+    }
+}
+
+// Перевод удаляется целиком, поэтому в подтверждении сумма без знака: у списания и зачисления она одна
+function confirmTransferRemoval(operation: Operation): void {
+    const transferId = operation.transferId;
+
+    if (transferId === null) {
+        return;
+    }
+
+    const currencyCode = accounts.value.find((account) => account.id === operation.accountId)?.currency ?? DEFAULT_CURRENCY;
+    const amountText = formatMoney(operation.amount, currencyCode, SENTENCE_MONEY_FORMAT);
+
+    confirm.require({
+        header: "Удалить перевод?",
+        message: `Перевод от ${operation.date} на ${amountText} будет удалён вместе с обеими операциями, балансы счетов вернутся к прежним`,
+        acceptProps: { label: "Удалить перевод", severity: "danger" },
+        rejectProps: CANCEL_BUTTON,
+        defaultFocus: "reject",
+        accept: () => void removeTransfer(transferId),
+    });
+}
 </script>
 
 <template>
     <div class="operations-page">
         <header class="page-heading">
             <h1 class="page-heading__title">Операции</h1>
-            <Button label="Добавить операцию" :disabled="!hasActiveAccounts" @click="openCreateDialog" />
+            <div class="page-heading__actions">
+                <Button label="Добавить операцию" :disabled="!hasActiveAccounts" @click="openCreateDialog" />
+                <Button
+                    label="Перевести между счетами"
+                    severity="secondary"
+                    outlined
+                    :disabled="!canTransfer"
+                    :aria-describedby="transferHintId"
+                    @click="openTransferDialog"
+                />
+            </div>
+            <p v-if="isTransferHintVisible" :id="TRANSFER_HINT_ID" class="page-heading__hint">
+                Перевод станет доступен, когда появится второй действующий счёт
+            </p>
         </header>
 
         <div v-if="isReferenceLoading" class="operations-page__loading" :aria-busy="true" aria-label="Загрузка операций">
@@ -258,10 +321,12 @@ function confirmRemoval(operation: Operation): void {
                 :accounts="accounts"
                 :categories="categories"
                 :busy-operation-ids="busyOperationIds"
+                :busy-transfer-ids="busyTransferIds"
                 @page="changePage"
                 @sort="changeSort"
                 @edit="openEditDialog"
                 @remove="confirmRemoval"
+                @remove-transfer="confirmTransferRemoval"
             />
         </template>
 
@@ -272,6 +337,8 @@ function confirmRemoval(operation: Operation): void {
             :categories="categories"
             :time-zone="timeZone"
         />
+
+        <TransferDialog v-model:visible="isTransferDialogOpen" :accounts="accounts" :time-zone="timeZone" />
     </div>
 </template>
 
