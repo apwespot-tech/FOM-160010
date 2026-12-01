@@ -21,7 +21,7 @@ const TOTAL_CURRENCY = "RUB";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 // Сервер в этом случае предлагает перенести счёт в архив, но счёт уже там
-const ARCHIVED_ACCOUNT_IN_USE_TEXT = "Счёт нельзя удалить: на него ссылаются операции или цель. Он уже в архиве и скрыт из выбора";
+const ARCHIVED_ACCOUNT_IN_USE_TEXT = "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Он уже в архиве и скрыт из выбора";
 
 const { data, error, isError, isPending, refetch } = useAccountsQuery();
 const { deleteMutation, updateMutation } = useAccountMutations();

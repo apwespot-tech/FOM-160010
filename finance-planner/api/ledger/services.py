@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 
-from ledger.models import Account, Category, DEFAULT_CURRENCY, Operation, OperationKind, Transfer
+from ledger.models import Account, Category, DEFAULT_CURRENCY, Operation, OperationKind, RecurringRule, Transfer
 from users.models import User
 
 ACCOUNT_NOT_FOUND_MESSAGE = "Счёт не найден"
@@ -69,11 +69,19 @@ def create_account(user: User, name: str, kind: str, currency: str, initial_bala
 
 
 def update_account(account: Account, changes: dict[str, object]) -> Account:
+    is_archiving = changes.get("is_archived") is True and not account.is_archived
+
     for field_name, value in changes.items():
         setattr(account, field_name, value)
 
-    if changes:
-        account.save(update_fields=list(changes))
+    with transaction.atomic():
+        if changes:
+            account.save(update_fields=list(changes))
+
+        # Архивный счёт новых операций не принимает, поэтому перенос в архив выключает его правила.
+        # Возврат из архива правила обратно не включает: пропущенные даты начислять не нужно
+        if is_archiving:
+            RecurringRule.objects.filter(account=account, is_active=True).update(is_active=False)
 
     return read_account_with_balance(account.user_id, account.id)
 

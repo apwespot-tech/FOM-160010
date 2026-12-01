@@ -10,10 +10,14 @@ from ninja.errors import AuthenticationError, HttpError, Throttled, ValidationEr
 
 from ledger.services import AccountInUseError, CategoryInUseError, CommonCategoryError, LedgerRuleError, TransferOperationError
 from planning.services import PlanningRuleError
+from recurring.services import RecurringRuleError, RuleAccountArchivedError, RuleNotFoundError
 from users.api import CsrfTokenError
 from users.services import InvalidCredentialsError, UserRuleError
 
 logger = logging.getLogger(__name__)
+
+# Ошибки правил каждого приложения несут список пар «поле и текст» и отвечают одинаково: 422 с ошибками у полей
+RuleError = UserRuleError | LedgerRuleError | PlanningRuleError | RecurringRuleError
 
 # Этим текстом django_auth в Ninja 1.7 сообщает об отказе проверки CSRF, другого признака у такой ошибки нет
 NINJA_CSRF_FAILURE_TEXT = "CSRF check Failed"
@@ -25,8 +29,9 @@ ERROR_DETAILS = {
     "csrf_failed": "Нет токена CSRF или он устарел",
     "common_category": "Общую категорию нельзя изменить или удалить",
     "not_found": "Объект не найден",
-    "account_in_use": "Счёт нельзя удалить: на него ссылаются операции или цель. Его можно перенести в архив",
-    "category_in_use": "Категорию нельзя удалить: на неё ссылаются операции",
+    "account_in_use": "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Его можно перенести в архив",
+    "category_in_use": "Категорию нельзя удалить: на неё ссылаются операции или правила",
+    "account_archived": "Счёт правила в архиве. Верните счёт из архива или выберите другой, чтобы включить правило",
     "transfer_operation": "Операция входит в перевод и меняется только вместе с ним",
     "too_many_requests": "Слишком много запросов. Повторите позже",
     "internal_error": "Внутренняя ошибка сервера",
@@ -39,6 +44,8 @@ FIXED_ERRORS = {
     CommonCategoryError: (HTTPStatus.FORBIDDEN, "common_category"),
     CsrfTokenError: (HTTPStatus.FORBIDDEN, "csrf_failed"),
     Http404: (HTTPStatus.NOT_FOUND, "not_found"),
+    RuleAccountArchivedError: (HTTPStatus.CONFLICT, "account_archived"),
+    RuleNotFoundError: (HTTPStatus.NOT_FOUND, "not_found"),
     InvalidCredentialsError: (HTTPStatus.UNAUTHORIZED, "invalid_credentials"),
     Throttled: (HTTPStatus.TOO_MANY_REQUESTS, "too_many_requests"),
     TransferOperationError: (HTTPStatus.CONFLICT, "transfer_operation"),
@@ -92,7 +99,7 @@ def build_rule_error(field_name: str, message: str) -> dict[str, object]:
     return {"type": "planner_rule", "loc": ["body", "payload", field_name], "msg": message}
 
 
-def handle_rule_error(request: HttpRequest, error: UserRuleError | LedgerRuleError | PlanningRuleError, api: NinjaAPI) -> HttpResponse:
+def handle_rule_error(request: HttpRequest, error: RuleError, api: NinjaAPI) -> HttpResponse:
     field_errors = [build_rule_error(field_name, message) for field_name, message in error.field_errors]
 
     return handle_validation_error(request, ValidationError(field_errors), api)
@@ -115,4 +122,5 @@ def register_error_handlers(api: NinjaAPI) -> None:
     api.add_exception_handler(UserRuleError, partial(handle_rule_error, api=api))
     api.add_exception_handler(LedgerRuleError, partial(handle_rule_error, api=api))
     api.add_exception_handler(PlanningRuleError, partial(handle_rule_error, api=api))
+    api.add_exception_handler(RecurringRuleError, partial(handle_rule_error, api=api))
     api.add_exception_handler(Exception, partial(handle_unexpected_error, api=api))

@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "users",
     "ledger",
     "planning",
+    "recurring",
 ]
 
 AUTH_USER_MODEL = "users.User"
@@ -141,6 +142,11 @@ LOGGING = {
             "propagate": False,
         },
         "finance_planner": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "recurring": {
             "handlers": ["console"],
             "level": "INFO",
             "propagate": False,

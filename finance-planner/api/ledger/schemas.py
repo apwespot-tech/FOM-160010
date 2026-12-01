@@ -205,6 +205,7 @@ class OperationOut(Schema):
     date: date
     note: str
     transfer_id: int | None
+    recurring_rule_id: int | None
     created_at: datetime
 
 

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.db.models import Model
 from django.http import HttpRequest
 
-from ledger.models import Account, Category, Operation, Transfer
+from ledger.models import Account, Category, Operation, RecurringRule, Transfer
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -49,3 +49,11 @@ class TransferAdmin(ReadOnlyAdmin):
     list_display = ("date", "user", "from_account", "to_account", "amount_out", "amount_in")
     list_select_related = ("user", "from_account", "to_account")
     search_fields = ("note", "user__username")
+
+
+@admin.register(RecurringRule)
+class RecurringRuleAdmin(ReadOnlyAdmin):
+    list_display = ("name", "user", "account", "category", "amount", "frequency", "day", "next_date", "is_active")
+    list_filter = ("frequency", "is_active")
+    list_select_related = ("user", "account", "category")
+    search_fields = ("name", "user__username")
