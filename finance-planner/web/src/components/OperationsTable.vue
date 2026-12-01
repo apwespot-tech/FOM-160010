@@ -70,6 +70,10 @@ function isTransferPart(operation: Operation): boolean {
     return operation.transferId !== null;
 }
 
+function isRuleOperation(operation: Operation): boolean {
+    return operation.recurringRuleId !== null;
+}
+
 // Пока строка удаляется, её кнопки недоступны: повторное нажатие отправило бы второй DELETE.
 // Обе части перевода блокируются вместе, ведь удаляется весь перевод
 function isBusy(operation: Operation): boolean {
@@ -150,6 +154,12 @@ function requestTransferRemoval(operation: Operation): void {
                             <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
                         </svg>
                         <span>{{ readCategoryName(data) }}</span>
+                        <span v-if="isRuleOperation(data)" class="operations-table__rule-mark" title="Создана периодическим правилом">
+                            <svg class="operations-table__rule-icon" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M13 6A5.25 5.25 0 0 0 3.4 4.4M3 2v3h3M3 10a5.25 5.25 0 0 0 9.6 1.6M13 14v-3h-3" />
+                            </svg>
+                            <span class="visually-hidden">, по периодическому правилу</span>
+                        </span>
                     </span>
                     <span class="operations-table__details money">{{ data.date }}</span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
@@ -273,6 +283,21 @@ function requestTransferRemoval(operation: Operation): void {
     flex-shrink: 0;
     fill: none;
     stroke: var(--color-text-secondary);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.operations-table__rule-mark {
+    display: inline-flex;
+    color: var(--color-text-secondary);
+}
+
+.operations-table__rule-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: none;
+    stroke: currentColor;
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;

@@ -23,6 +23,7 @@ const OPERATION: Operation = {
     date: "2026-11-18",
     note: "Продукты на неделю",
     transferId: null,
+    recurringRuleId: null,
     createdAt: "2026-11-27T08:05:00Z",
 };
 

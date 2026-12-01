@@ -1,7 +1,405 @@
 <script setup lang="ts">
-import SectionPlaceholder from "../components/SectionPlaceholder.vue";
+import Button from "primevue/button";
+import Column from "primevue/column";
+import DataTable from "primevue/datatable";
+import Message from "primevue/message";
+import Skeleton from "primevue/skeleton";
+import ToggleSwitch from "primevue/toggleswitch";
+import { useConfirm } from "primevue/useconfirm";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
+
+import RuleDialog from "../components/RuleDialog.vue";
+import { useAccountsQuery } from "../composables/useAccounts";
+import { useBusyIds } from "../composables/useBusyIds";
+import { useCategoriesQuery } from "../composables/useCategories";
+import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { useNotifier } from "../composables/useNotifier";
+import { useRuleMutations, useRulesQuery } from "../composables/useRules";
+import { describeError } from "../services/apiClient";
+import { useSessionStore } from "../stores/session";
+import type { RecurringRule } from "../types/recurring";
+import { formatOperationAmount } from "../utils/ledgerLabels";
+import { describeSchedule } from "../utils/ruleLabels";
+
+const FALLBACK_TIME_ZONE = "UTC";
+const DEFAULT_CURRENCY = "RUB";
+const MISSING_NAME = "нет данных";
+const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
+const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
+const ACCOUNTS_ROUTE = { name: "accounts" };
+const SCHEDULER_NOTE = "Планировщик проверяет правила раз в час, поэтому операция появляется не позже чем через час после полуночи";
+
+const session = useSessionStore();
+const confirm = useConfirm();
+const { notifyError, notifySuccess } = useNotifier();
+const accountsQuery = useAccountsQuery();
+const categoriesQuery = useCategoriesQuery();
+const { data: rulesData, error, isError, isPending, refetch } = useRulesQuery();
+const { deleteMutation, updateMutation } = useRuleMutations();
+const { busyIds: busyRuleIds, markBusy, releaseBusy } = useBusyIds();
+
+const isDialogOpen = ref(false);
+const editedRule = ref<RecurringRule | null>(null);
+
+const rules = computed(() => rulesData.value ?? []);
+const accounts = computed(() => accountsQuery.data.value?.items ?? []);
+const categories = computed(() => categoriesQuery.data.value ?? []);
+const accountsById = computed(() => new Map(accounts.value.map((account) => [account.id, account])));
+const categoriesById = computed(() => new Map(categories.value.map((category) => [category.id, category])));
+const timeZone = computed(() => session.currentUser?.timeZone ?? FALLBACK_TIME_ZONE);
+const hasAccounts = computed(() => accounts.value.length > 0);
+const hasActiveAccounts = computed(() => accounts.value.some((account) => !account.isArchived));
+const hasRules = computed(() => rules.value.length > 0);
+
+const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
+const isLoadingVisible = useDelayedFlag(isLoading);
+
+// Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
+const hasData = computed(() => rulesData.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
+const hasError = computed(() => isError.value || accountsQuery.isError.value || categoriesQuery.isError.value);
+const hasLoadError = computed(() => hasError.value && !hasData.value);
+const hasRefreshError = computed(() => hasError.value && hasData.value);
+const loadErrorText = computed(() => describeError(error.value ?? accountsQuery.error.value ?? categoriesQuery.error.value));
+const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
+
+function readAccountName(rule: RecurringRule): string {
+    return accountsById.value.get(rule.accountId)?.name ?? MISSING_NAME;
+}
+
+function readCategoryName(rule: RecurringRule): string {
+    return categoriesById.value.get(rule.categoryId)?.name ?? MISSING_NAME;
+}
+
+function readAmountText(rule: RecurringRule): string {
+    const currencyCode = accountsById.value.get(rule.accountId)?.currency ?? DEFAULT_CURRENCY;
+
+    return formatOperationAmount(rule.kind, rule.amount, currencyCode);
+}
+
+function readAmountClass(rule: RecurringRule): Record<string, boolean> {
+    return { "rules-table__amount--income": rule.kind === "income" };
+}
+
+function readScheduleText(rule: RecurringRule): string {
+    return describeSchedule(rule.frequency, rule.day);
+}
+
+// Следующей даты нет у выключенного правила и у правила, срок которого вышел: состояние названо словами, а не цветом
+function readNextDateText(rule: RecurringRule): string {
+    if (rule.nextDate !== null) {
+        return rule.nextDate;
+    }
+
+    return rule.isActive ? "Срок вышел" : "Выключено";
+}
+
+function readToggleLabel(rule: RecurringRule): string {
+    return `Правило «${rule.name}» включено`;
+}
+
+function readEditLabel(rule: RecurringRule): string {
+    return `Изменить правило «${rule.name}»`;
+}
+
+function readRemovalLabel(rule: RecurringRule): string {
+    return `Удалить правило «${rule.name}»`;
+}
+
+function openCreateDialog(): void {
+    editedRule.value = null;
+    isDialogOpen.value = true;
+}
+
+function openEditDialog(rule: RecurringRule): void {
+    editedRule.value = rule;
+    isDialogOpen.value = true;
+}
+
+function retryLoading(): void {
+    void refetch();
+    void accountsQuery.refetch();
+    void categoriesQuery.refetch();
+}
+
+async function toggleRule(rule: RecurringRule, isActive: boolean): Promise<void> {
+    markBusy(rule.id);
+
+    try {
+        await updateMutation.mutateAsync({ ruleId: rule.id, changes: { isActive } });
+        notifySuccess(isActive ? "Правило включено" : "Правило выключено");
+    } catch (toggleError) {
+        notifyError(toggleError);
+    } finally {
+        releaseBusy(rule.id);
+    }
+}
+
+async function removeRule(rule: RecurringRule): Promise<void> {
+    markBusy(rule.id);
+
+    try {
+        await deleteMutation.mutateAsync(rule.id);
+        notifySuccess("Правило удалено");
+    } catch (removalError) {
+        notifyError(removalError);
+    } finally {
+        releaseBusy(rule.id);
+    }
+}
+
+function confirmRemoval(rule: RecurringRule): void {
+    confirm.require({
+        header: "Удалить правило?",
+        message: `Правило «${rule.name}» будет удалено. Операции, которые оно уже создало, останутся в истории`,
+        acceptProps: { label: "Удалить правило", severity: "danger" },
+        rejectProps: CANCEL_BUTTON,
+        defaultFocus: "reject",
+        accept: () => void removeRule(rule),
+    });
+}
 </script>
 
 <template>
-    <SectionPlaceholder title="Периодические операции" description="Здесь появятся правила для регулярных доходов и расходов" />
+    <div class="rules-page">
+        <header class="page-heading">
+            <h1 class="page-heading__title">Периодические операции</h1>
+            <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" @click="openCreateDialog" />
+        </header>
+
+        <div v-if="isLoading" class="rules-page__loading" :aria-busy="true" aria-label="Загрузка правил">
+            <Skeleton v-if="isLoadingVisible" height="16rem" border-radius="0.875rem" />
+        </div>
+
+        <div v-else-if="hasLoadError" class="state-card">
+            <Message severity="error" :closable="false">{{ loadErrorText }}</Message>
+            <Button label="Повторить" severity="secondary" outlined @click="retryLoading" />
+        </div>
+
+        <div v-else-if="!hasAccounts" class="state-card">
+            <p class="state-card__title">Сначала добавьте счёт</p>
+            <p class="state-card__text">Правило записывает операции на счёт, а счетов пока нет</p>
+            <RouterLink :to="ACCOUNTS_ROUTE">Перейти к счетам</RouterLink>
+        </div>
+
+        <div v-else-if="!hasRules" class="state-card">
+            <p class="state-card__title">Правил пока нет</p>
+            <p class="state-card__text">Заведите зарплату, аренду или подписку, и операции будут появляться сами в назначенный день</p>
+            <Button label="Добавить правило" :disabled="!hasActiveAccounts" @click="openCreateDialog" />
+        </div>
+
+        <template v-else>
+            <Message v-if="hasRefreshError" severity="warn" :closable="false">
+                <div class="inline-notice">
+                    <span>{{ refreshErrorText }}</span>
+                    <Button label="Повторить" size="small" severity="secondary" outlined @click="retryLoading" />
+                </div>
+            </Message>
+
+            <DataTable class="rules-table" :value="rules" data-key="id">
+                <Column header="Правило">
+                    <template #body="{ data }">
+                        <div class="rules-table__rule">
+                            <span class="rules-table__name" :title="data.name">{{ data.name }}</span>
+                            <span class="rules-table__details">{{ readCategoryName(data) }}, {{ readAccountName(data) }}</span>
+                            <span class="rules-table__details rules-table__narrow">{{ readScheduleText(data) }}</span>
+                        </div>
+                    </template>
+                </Column>
+
+                <Column header="Расписание" header-class="rules-table__wide" body-class="rules-table__wide">
+                    <template #body="{ data }">{{ readScheduleText(data) }}</template>
+                </Column>
+
+                <Column header="Сумма" header-class="rules-table__amount-header" body-class="rules-table__amount-cell">
+                    <template #body="{ data }">
+                        <span class="rules-table__amount money" :class="readAmountClass(data)">{{ readAmountText(data) }}</span>
+                    </template>
+                </Column>
+
+                <Column header="Следующая дата" header-class="rules-table__date">
+                    <template #body="{ data }">
+                        <span class="money">{{ readNextDateText(data) }}</span>
+                    </template>
+                </Column>
+
+                <Column header="Включено">
+                    <template #body="{ data }">
+                        <ToggleSwitch
+                            :model-value="data.isActive"
+                            :aria-label="readToggleLabel(data)"
+                            :disabled="busyRuleIds.has(data.id)"
+                            @update:model-value="toggleRule(data, $event)"
+                        />
+                    </template>
+                </Column>
+
+                <Column header-class="rules-table__actions-header">
+                    <template #header>
+                        <span class="visually-hidden">Действия</span>
+                    </template>
+                    <template #body="{ data }">
+                        <div class="rules-table__actions">
+                            <Button
+                                severity="secondary"
+                                text
+                                rounded
+                                size="small"
+                                :aria-label="readEditLabel(data)"
+                                title="Изменить"
+                                :disabled="busyRuleIds.has(data.id)"
+                                @click="openEditDialog(data)"
+                            >
+                                <template #icon>
+                                    <svg class="rules-table__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+                                    </svg>
+                                </template>
+                            </Button>
+                            <Button
+                                severity="danger"
+                                text
+                                rounded
+                                size="small"
+                                :aria-label="readRemovalLabel(data)"
+                                title="Удалить"
+                                :disabled="busyRuleIds.has(data.id)"
+                                @click="confirmRemoval(data)"
+                            >
+                                <template #icon>
+                                    <svg class="rules-table__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.75 8.5h5.5l.75-8.5" />
+                                    </svg>
+                                </template>
+                            </Button>
+                        </div>
+                    </template>
+                </Column>
+            </DataTable>
+
+            <p class="rules-page__note">{{ SCHEDULER_NOTE }}</p>
+        </template>
+
+        <RuleDialog v-model:visible="isDialogOpen" :rule="editedRule" :accounts="accounts" :categories="categories" :time-zone="timeZone" />
+    </div>
 </template>
+
+<style scoped>
+.rules-page {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.rules-page .page-heading {
+    margin-bottom: 0;
+}
+
+.rules-page__note {
+    max-width: 40rem;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+}
+
+/* Без min-width: 0 таблица растянула бы сетку страницы шире экрана, а широкие строки прокручиваются внутри таблицы */
+.rules-table {
+    min-width: 0;
+}
+
+.rules-table :deep(.p-datatable-table-container) {
+    overflow-x: auto;
+}
+
+.rules-table :deep(td) {
+    vertical-align: middle;
+}
+
+.rules-table__rule {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+}
+
+.rules-table__name {
+    max-width: 16rem;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rules-table__details {
+    color: var(--color-text-secondary);
+    font-size: 0.8125rem;
+}
+
+.rules-table__narrow {
+    display: none;
+}
+
+.rules-table :deep(.rules-table__amount-header) .p-datatable-column-header-content {
+    justify-content: flex-end;
+}
+
+.rules-table :deep(.rules-table__amount-cell) {
+    text-align: right;
+}
+
+.rules-table__amount {
+    font-weight: 600;
+}
+
+.rules-table__amount--income {
+    color: var(--color-success);
+}
+
+.rules-table :deep(.rules-table__date) {
+    white-space: nowrap;
+}
+
+.rules-table :deep(.rules-table__actions-header) {
+    width: 5.5rem;
+}
+
+.rules-table__actions {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.rules-table__icon {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+@media (max-width: 40rem) {
+    .rules-table :deep(.rules-table__wide) {
+        display: none;
+    }
+
+    .rules-table__narrow {
+        display: block;
+    }
+
+    .rules-table :deep(.p-datatable-tbody > tr > td),
+    .rules-table :deep(.p-datatable-thead > tr > th) {
+        padding: 0.625rem 0.25rem;
+    }
+
+    .rules-table__name {
+        max-width: 9rem;
+    }
+
+    .rules-table__actions {
+        gap: 0;
+    }
+
+    .rules-table :deep(.rules-table__actions-header) {
+        width: auto;
+    }
+}
+</style>

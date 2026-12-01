@@ -55,6 +55,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.staticfiles",
     "ninja",
+    # Корневой пакет подключён как приложение ради команды run_scheduler: она вызывает сервисы нескольких приложений
+    "finance_planner",
     "users",
     "ledger",
     "planning",

@@ -73,6 +73,7 @@ export interface OperationBody {
     date: string;
     note: string;
     transfer_id: number | null;
+    recurring_rule_id: number | null;
     created_at: string;
 }
 
@@ -90,6 +91,7 @@ export interface Operation {
     date: string;
     note: string;
     transferId: number | null;
+    recurringRuleId: number | null;
     createdAt: string;
 }
 

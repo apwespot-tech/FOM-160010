@@ -7,6 +7,7 @@ export const queryKeys = {
     categories: ["categories"] as const,
     goals: ["goals"] as const,
     operations: ["operations"] as const,
+    rules: ["recurringRules"] as const,
     summary: ["summary"] as const,
 };
 
@@ -21,8 +22,9 @@ export const ledgerDependentKeys: readonly QueryKey[] = [
     queryKeys.summary,
 ];
 
-// Начальный остаток счёта меняет его баланс, а значит прогресс привязанной к нему цели и общий баланс сводки
-export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals, queryKeys.summary];
+// Начальный остаток счёта меняет его баланс, а значит прогресс привязанной к нему цели и общий баланс сводки.
+// Перенос счёта в архив выключает его периодические правила
+export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals, queryKeys.summary, queryKeys.rules];
 
 // Удаление категории уносит её бюджеты, а новое название видно в истории операций и в сводке
 export const categoryDependentKeys: readonly QueryKey[] = [queryKeys.categories, queryKeys.budgets, queryKeys.summary];
