@@ -131,3 +131,19 @@ class GoalOut(Schema):
 
 class GoalListOut(Schema):
     items: list[GoalOut]
+
+
+class CategoryExpenseOut(Schema):
+    category_id: int
+    amount: MoneyOut
+
+
+class SummaryOut(Schema):
+    date_from: date
+    date_to: date
+    total_balance: MoneyOut
+    income_total: MoneyOut
+    expense_total: MoneyOut
+    expenses_by_category: list[CategoryExpenseOut]
+    budgets: list[BudgetOut]
+    goals: list[GoalOut]

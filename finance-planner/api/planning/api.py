@@ -1,7 +1,11 @@
+from datetime import date
+
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
 from ninja import Router, Status
+from ninja.errors import ValidationError
 
+from ledger.schemas import PERIOD_ORDER_MESSAGE, PlannerDate
 from planning import services
 from planning.models import Budget, Goal
 from planning.months import first_day_of_month
@@ -17,10 +21,14 @@ from planning.schemas import (
     GoalOut,
     GoalUpdateInput,
     PlannerMonth,
+    SummaryOut,
 )
+
+PERIOD_PAIR_MESSAGE = "Начало и конец периода передаются вместе"
 
 budgets_router = Router(tags=["Бюджеты"])
 goals_router = Router(tags=["Цели"])
+summary_router = Router(tags=["Сводка"])
 
 
 @budgets_router.get("", response={200: BudgetMonthOut}, summary="Бюджеты месяца с потраченным и остатком")
@@ -103,3 +111,30 @@ def delete_goal(request: HttpRequest, goal_id: int) -> Status[None]:
     goal.delete()
 
     return Status(204, None)
+
+
+def build_query_error(parameter_name: str, message: str) -> dict[str, object]:
+    return {"type": "planner_rule", "loc": ["query", parameter_name], "msg": message}
+
+
+def read_summary_period(request: HttpRequest, date_from: date | None, date_to: date | None) -> tuple[date, date]:
+    if date_from is None and date_to is None:
+        return services.read_current_month_period(request.user)
+
+    # Ошибка ставится у того параметра, которого не хватает, как у ошибок ввода от Pydantic
+    if date_from is None or date_to is None:
+        missing_parameter = "date_from" if date_from is None else "date_to"
+
+        raise ValidationError([build_query_error(missing_parameter, PERIOD_PAIR_MESSAGE)])
+
+    if date_from > date_to:
+        raise ValidationError([build_query_error("date_to", PERIOD_ORDER_MESSAGE)])
+
+    return date_from, date_to
+
+
+@summary_router.get("", response={200: SummaryOut}, summary="Сводка за период")
+def read_summary(request: HttpRequest, date_from: PlannerDate | None = None, date_to: PlannerDate | None = None) -> dict[str, object]:
+    period_start, period_end = read_summary_period(request, date_from, date_to)
+
+    return services.build_summary(request.user, period_start, period_end)

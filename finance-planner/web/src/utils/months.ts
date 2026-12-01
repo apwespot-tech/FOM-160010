@@ -70,3 +70,22 @@ export function formatMonthName(month: string): string {
 
     return `${MONTH_NAMES[parts.monthIndex]} ${parts.year}`;
 }
+
+export interface MonthBounds {
+    firstDay: string;
+    lastDay: string;
+}
+
+// Первый и последний день месяца строками ГГГГ-ММ-ДД. Нулевой день следующего месяца в Date и есть последний день этого
+export function readMonthBounds(month: string): MonthBounds {
+    const parts = readMonthParts(month);
+
+    if (parts === null) {
+        return { firstDay: month, lastDay: month };
+    }
+
+    const dayCount = new Date(parts.year, parts.monthIndex + 1, 0).getDate();
+    const dayText = String(dayCount).padStart(MONTH_PART_LENGTH, "0");
+
+    return { firstDay: `${month}-01`, lastDay: `${month}-${dayText}` };
+}

@@ -1,7 +1,387 @@
 <script setup lang="ts">
-import SectionPlaceholder from "../components/SectionPlaceholder.vue";
+import Button from "primevue/button";
+import Message from "primevue/message";
+import ProgressBar from "primevue/progressbar";
+import Skeleton from "primevue/skeleton";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
+
+import ExpenseChart from "../components/ExpenseChart.vue";
+import MonthSwitcher from "../components/MonthSwitcher.vue";
+import { useAccountsQuery } from "../composables/useAccounts";
+import { useCategoriesQuery } from "../composables/useCategories";
+import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { useSummaryQuery } from "../composables/useSummary";
+import { describeError } from "../services/apiClient";
+import { useSessionStore } from "../stores/session";
+import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/planning";
+import { readTodayInTimeZone } from "../utils/dates";
+import { readMonthBounds, readMonthOfDate } from "../utils/months";
+import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { calculateShare } from "../utils/progress";
+
+// Сводка API считает все суммы в рублях
+const SUMMARY_CURRENCY = "RUB";
+const FALLBACK_TIME_ZONE = "UTC";
+const MISSING_NAME = "нет данных";
+const FULL_PERCENT = 100;
+const MONTH_TITLE_ID = "summary-month-title";
+const STALE_DATA_TEXT = "Сводка не обновилась, на экране прежние данные";
+const ACCOUNTS_ROUTE = { name: "accounts" };
+const OPERATIONS_ROUTE = { name: "operations" };
+const BUDGETS_ROUTE = { name: "budgets" };
+const GOALS_ROUTE = { name: "goals" };
+
+const session = useSessionStore();
+const accountsQuery = useAccountsQuery();
+const categoriesQuery = useCategoriesQuery();
+
+const timeZone = computed(() => session.currentUser?.timeZone ?? FALLBACK_TIME_ZONE);
+// Текущий месяц считается по часовому поясу из профиля, как и на сервере
+const currentMonth = computed(() => readMonthOfDate(readTodayInTimeZone(timeZone.value)));
+const month = ref(currentMonth.value);
+
+const period = computed<SummaryPeriod>(() => {
+    const bounds = readMonthBounds(month.value);
+
+    return { dateFrom: bounds.firstDay, dateTo: bounds.lastDay };
+});
+
+const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
+
+const categoriesById = computed(() => new Map((categoriesQuery.data.value ?? []).map((category) => [category.id, category])));
+const hasAccounts = computed(() => (accountsQuery.data.value?.items.length ?? 0) > 0);
+const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", SUMMARY_CURRENCY));
+const incomeText = computed(() => formatMoney(data.value?.incomeTotal ?? "0.00", SUMMARY_CURRENCY));
+const expenseText = computed(() => formatMoney(data.value?.expenseTotal ?? "0.00", SUMMARY_CURRENCY));
+const budgets = computed(() => data.value?.budgets ?? []);
+const goals = computed(() => data.value?.goals ?? []);
+
+const expenseSlices = computed<ExpenseSlice[]>(() => {
+    const expenses = data.value?.expensesByCategory ?? [];
+
+    return expenses.map((expense) => ({ categoryId: expense.categoryId, name: readCategoryName(expense.categoryId), amount: expense.amount }));
+});
+
+const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
+const isLoadingVisible = useDelayedFlag(isLoading);
+
+// Сорвавшееся фоновое обновление не прячет уже загруженную сводку: она остаётся на экране с пометкой
+const hasData = computed(() => data.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
+const hasError = computed(() => isError.value || accountsQuery.isError.value || categoriesQuery.isError.value);
+const hasLoadError = computed(() => hasError.value && !hasData.value);
+const hasRefreshError = computed(() => hasError.value && hasData.value);
+const loadErrorText = computed(() => describeError(error.value ?? accountsQuery.error.value ?? categoriesQuery.error.value));
+const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
+
+function readCategoryName(categoryId: number): string {
+    return categoriesById.value.get(categoryId)?.name ?? MISSING_NAME;
+}
+
+function formatRubles(amount: string): string {
+    return formatMoney(amount, SUMMARY_CURRENCY);
+}
+
+function readBudgetShare(budget: Budget): number {
+    return calculateShare(budget.spentAmount, budget.limitAmount);
+}
+
+function readBudgetBarClass(budget: Budget): Record<string, boolean> {
+    return { "summary-list__bar--exceeded": budget.isExceeded };
+}
+
+function readBudgetLabel(budget: Budget): string {
+    return `${readCategoryName(budget.categoryId)}: потрачено ${readBudgetShare(budget)}${NON_BREAKING_SPACE}% лимита`;
+}
+
+function readGoalBarValue(goal: Goal): number {
+    return Math.min(goal.progressPercent, FULL_PERCENT);
+}
+
+function readGoalPercent(goal: Goal): string {
+    return `${goal.progressPercent}${NON_BREAKING_SPACE}%`;
+}
+
+function readGoalLabel(goal: Goal): string {
+    return `${goal.name}: накоплено ${readGoalPercent(goal)} цели`;
+}
+
+function retryLoading(): void {
+    void refetch();
+    void accountsQuery.refetch();
+    void categoriesQuery.refetch();
+}
 </script>
 
 <template>
-    <SectionPlaceholder title="Сводка" description="Здесь появятся общий баланс, доходы и расходы за период, структура трат, бюджеты и цели" />
+    <div class="summary-page">
+        <header class="page-heading">
+            <h1 class="page-heading__title">Сводка</h1>
+            <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
+        </header>
+
+        <div v-if="isLoading" class="summary-page__loading" :aria-busy="true" aria-label="Загрузка сводки">
+            <template v-if="isLoadingVisible">
+                <Skeleton height="7rem" border-radius="0.875rem" />
+                <Skeleton height="18rem" border-radius="0.875rem" />
+            </template>
+        </div>
+
+        <div v-else-if="hasLoadError" class="state-card">
+            <Message severity="error" :closable="false">{{ loadErrorText }}</Message>
+            <Button label="Повторить" severity="secondary" outlined @click="retryLoading" />
+        </div>
+
+        <div v-else-if="!hasAccounts" class="state-card">
+            <p class="state-card__title">Счетов пока нет</p>
+            <p class="state-card__text">Добавьте первый счёт, и здесь появятся баланс, доходы, расходы и структура трат</p>
+            <RouterLink :to="ACCOUNTS_ROUTE">Перейти к счетам</RouterLink>
+        </div>
+
+        <template v-else>
+            <Message v-if="hasRefreshError" severity="warn" :closable="false">
+                <div class="inline-notice">
+                    <span>{{ refreshErrorText }}</span>
+                    <Button label="Повторить" size="small" severity="secondary" outlined @click="retryLoading" />
+                </div>
+            </Message>
+
+            <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
+                <div class="summary-figure">
+                    <p class="summary-figure__label">Общий баланс</p>
+                    <p class="summary-figure__value money">{{ totalBalanceText }}</p>
+                    <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
+                </div>
+                <div class="summary-figure">
+                    <p class="summary-figure__label">Доходы за месяц</p>
+                    <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
+                    <p class="summary-figure__hint">Переводы между своими счетами не входят</p>
+                </div>
+                <div class="summary-figure">
+                    <p class="summary-figure__label">Расходы за месяц</p>
+                    <p class="summary-figure__value money">{{ expenseText }}</p>
+                    <p class="summary-figure__hint">Переводы между своими счетами не входят</p>
+                </div>
+            </section>
+
+            <section class="summary-panel" aria-labelledby="summary-expenses-title">
+                <h2 id="summary-expenses-title" class="summary-panel__title">Расходы по категориям</h2>
+                <ExpenseChart v-if="expenseSlices.length > 0" :slices="expenseSlices" />
+                <p v-else class="summary-panel__empty">
+                    Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Записать расход</RouterLink>
+                </p>
+            </section>
+
+            <div class="summary-columns">
+                <section class="summary-panel" aria-labelledby="summary-budgets-title">
+                    <div class="summary-panel__heading">
+                        <h2 id="summary-budgets-title" class="summary-panel__title">Бюджеты месяца</h2>
+                        <RouterLink :to="BUDGETS_ROUTE">Все бюджеты</RouterLink>
+                    </div>
+
+                    <ul v-if="budgets.length > 0" class="summary-list">
+                        <li v-for="budget in budgets" :key="budget.id" class="summary-list__item">
+                            <div class="summary-list__line">
+                                <span class="summary-list__name">{{ readCategoryName(budget.categoryId) }}</span>
+                                <span class="money">{{ formatRubles(budget.spentAmount) }} из {{ formatRubles(budget.limitAmount) }}</span>
+                            </div>
+                            <ProgressBar
+                                class="summary-list__bar"
+                                :class="readBudgetBarClass(budget)"
+                                :value="readBudgetShare(budget)"
+                                :show-value="false"
+                                :aria-label="readBudgetLabel(budget)"
+                            />
+                            <p v-if="budget.isExceeded" class="summary-list__alert">
+                                <svg class="summary-list__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                    <path d="M8 2.5l6 11H2z" />
+                                    <path d="M8 6.5v3M8 11.75v.25" />
+                                </svg>
+                                <span>Лимит превышен</span>
+                            </p>
+                        </li>
+                    </ul>
+                    <p v-else class="summary-panel__empty">Бюджетов на этот месяц нет</p>
+                </section>
+
+                <section class="summary-panel" aria-labelledby="summary-goals-title">
+                    <div class="summary-panel__heading">
+                        <h2 id="summary-goals-title" class="summary-panel__title">Цели</h2>
+                        <RouterLink :to="GOALS_ROUTE">Все цели</RouterLink>
+                    </div>
+
+                    <ul v-if="goals.length > 0" class="summary-list">
+                        <li v-for="goal in goals" :key="goal.id" class="summary-list__item">
+                            <div class="summary-list__line">
+                                <span class="summary-list__name">{{ goal.name }}</span>
+                                <span class="money">{{ readGoalPercent(goal) }}</span>
+                            </div>
+                            <ProgressBar
+                                class="summary-list__bar"
+                                :value="readGoalBarValue(goal)"
+                                :show-value="false"
+                                :aria-label="readGoalLabel(goal)"
+                            />
+                            <p v-if="goal.isReached" class="summary-list__note summary-list__note--reached">Цель достигнута</p>
+                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">Срок {{ goal.deadline }} прошёл</p>
+                            <p v-else class="summary-list__note">Осталось {{ formatRubles(goal.remainingAmount) }} до {{ goal.deadline }}</p>
+                        </li>
+                    </ul>
+                    <p v-else class="summary-panel__empty">Целей пока нет</p>
+                </section>
+            </div>
+        </template>
+    </div>
 </template>
+
+<style scoped>
+.summary-page {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.summary-page .page-heading {
+    margin-bottom: 0;
+}
+
+.summary-page__loading {
+    display: grid;
+    gap: 1rem;
+}
+
+.summary-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+
+.summary-figure,
+.summary-panel {
+    display: grid;
+    align-content: start;
+    gap: 0.375rem;
+    min-width: 0;
+    padding: 1.125rem 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-large);
+    background: var(--color-surface);
+}
+
+.summary-panel {
+    gap: 1rem;
+}
+
+.summary-figure__label,
+.summary-panel__title {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.summary-figure__value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.summary-figure__value--income {
+    color: var(--color-success);
+}
+
+.summary-figure__hint,
+.summary-panel__empty {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+}
+
+.summary-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1rem;
+}
+
+.summary-panel__heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.summary-list {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.summary-list__item {
+    display: grid;
+    gap: 0.375rem;
+}
+
+.summary-list__line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+}
+
+.summary-list__name {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.summary-list__bar {
+    height: 0.375rem;
+}
+
+.summary-list__bar--exceeded :deep(.p-progressbar-value) {
+    background: var(--color-danger);
+}
+
+.summary-list__alert {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--color-danger);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.summary-list__icon {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.summary-list__note {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+}
+
+.summary-list__note--reached {
+    color: var(--color-success);
+    font-weight: 600;
+}
+
+.summary-list__note--overdue {
+    color: var(--color-warning);
+    font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+    .summary-figure__value {
+        font-size: 1.375rem;
+    }
+}
+</style>

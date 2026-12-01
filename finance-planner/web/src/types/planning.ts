@@ -85,3 +85,46 @@ export interface GoalValues {
 }
 
 export type GoalChanges = Partial<GoalValues>;
+
+export interface CategoryExpenseBody {
+    category_id: number;
+    amount: string;
+}
+
+export interface SummaryBody {
+    date_from: string;
+    date_to: string;
+    total_balance: string;
+    income_total: string;
+    expense_total: string;
+    expenses_by_category: CategoryExpenseBody[];
+    budgets: BudgetBody[];
+    goals: GoalBody[];
+}
+
+export interface CategoryExpense {
+    categoryId: number;
+    amount: string;
+}
+
+export interface Summary {
+    dateFrom: string;
+    dateTo: string;
+    totalBalance: string;
+    incomeTotal: string;
+    expenseTotal: string;
+    expensesByCategory: CategoryExpense[];
+    budgets: Budget[];
+    goals: Goal[];
+}
+
+export interface SummaryPeriod {
+    dateFrom: string;
+    dateTo: string;
+}
+
+export interface ExpenseSlice {
+    categoryId: number;
+    name: string;
+    amount: string;
+}

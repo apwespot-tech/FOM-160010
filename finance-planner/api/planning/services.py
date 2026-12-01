@@ -1,13 +1,26 @@
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q, Sum, Value
+from django.db.models.functions import Coalesce
 
-from ledger.models import Account, AccountKind, Category, CategoryKind, DEFAULT_CURRENCY
+from ledger.models import (
+    Account,
+    AccountKind,
+    build_money_field,
+    Category,
+    CategoryKind,
+    DECREASING_OPERATION_KINDS,
+    DEFAULT_CURRENCY,
+    INCREASING_OPERATION_KINDS,
+    Operation,
+    OperationKind,
+)
 from ledger.services import CATEGORY_NOT_FOUND_MESSAGE, check_selected_account, FieldErrors, find_own_account, find_visible_category
 from planning.models import Budget, Goal
-from planning.months import count_months_between, first_day_of_month
+from planning.months import count_months_between, first_day_of_month, next_month_start
 from users.models import User
 
 BUDGET_CATEGORY_KIND_MESSAGE = "Бюджет заводится только по категории расходов"
@@ -249,3 +262,67 @@ def update_goal(user: User, goal: Goal, changes: dict[str, object]) -> dict[str,
         save_goal(goal, update_fields=list(changes))
 
     return read_goal_description(user, goal.id)
+
+
+def read_current_month_period(user: User) -> tuple[date, date]:
+    # Период сводки по умолчанию: текущий месяц пользователя целиком, с первого по последний день
+    month_start = first_day_of_month(user.get_today())
+    month_end = next_month_start(month_start) - timedelta(days=1)
+
+    return month_start, month_end
+
+
+def build_zero_amount() -> Value:
+    return Value(ZERO_AMOUNT, output_field=build_money_field())
+
+
+def sum_total_balance(user: User) -> Decimal:
+    # Общий баланс: начальные остатки всех счетов плюс движения по ним. Переводы между своими счетами сокращаются сами
+    initial_total = Account.objects.for_user(user).aggregate(total=Coalesce(Sum("initial_balance"), build_zero_amount()))["total"]
+
+    movements = Operation.objects.for_user(user).aggregate(
+        incoming=Coalesce(Sum("amount", filter=Q(kind__in=INCREASING_OPERATION_KINDS)), build_zero_amount()),
+        outgoing=Coalesce(Sum("amount", filter=Q(kind__in=DECREASING_OPERATION_KINDS)), build_zero_amount()),
+    )
+
+    return initial_total + movements["incoming"] - movements["outgoing"]
+
+
+def sum_period_totals(user: User, date_from: date, date_to: date) -> dict[str, Decimal]:
+    # Переводы между своими счетами в доходы и расходы не входят: суммируются только два вида операций
+    period_operations = Operation.objects.for_user(user).filter(date__gte=date_from, date__lte=date_to)
+
+    return period_operations.aggregate(
+        income_total=Coalesce(Sum("amount", filter=Q(kind=OperationKind.INCOME)), build_zero_amount()),
+        expense_total=Coalesce(Sum("amount", filter=Q(kind=OperationKind.EXPENSE)), build_zero_amount()),
+    )
+
+
+def list_expenses_by_category(user: User, date_from: date, date_to: date) -> list[dict[str, object]]:
+    period_expenses = Operation.objects.for_user(user).filter(kind=OperationKind.EXPENSE, date__gte=date_from, date__lte=date_to)
+
+    category_totals = (
+        period_expenses
+        .values("category_id")
+        .annotate(amount=Sum("amount"))
+        .order_by("-amount", "category_id")
+    )
+
+    return list(category_totals)
+
+
+def build_summary(user: User, date_from: date, date_to: date) -> dict[str, object]:
+    # Каждую цифру считает отдельный агрегатный запрос PostgreSQL: интерфейс ничего не складывает сам
+    period_totals = sum_period_totals(user, date_from, date_to)
+    budget_month = first_day_of_month(date_to)
+
+    return {
+        "date_from": date_from,
+        "date_to": date_to,
+        "total_balance": sum_total_balance(user),
+        "income_total": period_totals["income_total"],
+        "expense_total": period_totals["expense_total"],
+        "expenses_by_category": list_expenses_by_category(user, date_from, date_to),
+        "budgets": list(Budget.objects.for_user(user).for_month(budget_month).order_by("id")),
+        "goals": describe_goals(user),
+    }

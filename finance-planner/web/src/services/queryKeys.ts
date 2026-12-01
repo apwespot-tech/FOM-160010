@@ -7,18 +7,25 @@ export const queryKeys = {
     categories: ["categories"] as const,
     goals: ["goals"] as const,
     operations: ["operations"] as const,
+    summary: ["summary"] as const,
 };
 
 type QueryKey = readonly string[];
 
 // Операции и переводы меняют историю и балансы счетов, а вместе с ними всё, что из них считается
-export const ledgerDependentKeys: readonly QueryKey[] = [queryKeys.operations, queryKeys.accounts, queryKeys.budgets, queryKeys.goals];
+export const ledgerDependentKeys: readonly QueryKey[] = [
+    queryKeys.operations,
+    queryKeys.accounts,
+    queryKeys.budgets,
+    queryKeys.goals,
+    queryKeys.summary,
+];
 
-// Начальный остаток счёта меняет его баланс, а значит и прогресс привязанной к нему цели
-export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals];
+// Начальный остаток счёта меняет его баланс, а значит прогресс привязанной к нему цели и общий баланс сводки
+export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals, queryKeys.summary];
 
-// Удаление категории уносит её бюджеты, а новое название видно в истории операций
-export const categoryDependentKeys: readonly QueryKey[] = [queryKeys.categories, queryKeys.budgets];
+// Удаление категории уносит её бюджеты, а новое название видно в истории операций и в сводке
+export const categoryDependentKeys: readonly QueryKey[] = [queryKeys.categories, queryKeys.budgets, queryKeys.summary];
 
 export async function refreshQueries(queryClient: QueryClient, keys: readonly QueryKey[]): Promise<void> {
     await Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));

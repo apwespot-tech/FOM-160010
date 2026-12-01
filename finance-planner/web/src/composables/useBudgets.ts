@@ -29,8 +29,9 @@ export function useBudgetsQuery(month: Ref<string>) {
 export function useBudgetMutations() {
     const queryClient = useQueryClient();
 
+    // Бюджеты месяца видны и в сводке, поэтому она устаревает вместе с ними
     async function refreshBudgets(): Promise<void> {
-        await refreshQueries(queryClient, [queryKeys.budgets]);
+        await refreshQueries(queryClient, [queryKeys.budgets, queryKeys.summary]);
     }
 
     // Ответ 404 значит, что бюджет уже удалили в другой вкладке: список обновляется, как обещает docs/api.md

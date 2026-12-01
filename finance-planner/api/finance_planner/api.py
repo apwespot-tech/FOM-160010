@@ -10,7 +10,7 @@ from ninja.security import django_auth
 
 from finance_planner.errors import register_error_handlers
 from ledger.api import accounts_router, categories_router, operations_router, transfers_router
-from planning.api import budgets_router, goals_router
+from planning.api import budgets_router, goals_router, summary_router
 from users.api import router as users_router
 
 
@@ -36,6 +36,7 @@ api.add_router("/operations", operations_router)
 api.add_router("/transfers", transfers_router)
 api.add_router("/budgets", budgets_router)
 api.add_router("/goals", goals_router)
+api.add_router("/summary", summary_router)
 
 
 def measure_database() -> DatabaseHealth:

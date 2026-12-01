@@ -8,6 +8,7 @@ import { computed, ref } from "vue";
 import BudgetCard from "../components/BudgetCard.vue";
 import BudgetDialog from "../components/BudgetDialog.vue";
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import MonthSwitcher from "../components/MonthSwitcher.vue";
 import { useBudgetMutations, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
@@ -51,7 +52,6 @@ const expenseCategoryCount = computed(() => categories.value.filter((category) =
 const hasFreeCategories = computed(() => expenseCategoryCount.value > takenCategoryIds.value.size);
 const monthName = computed(() => formatMonthName(month.value));
 const previousMonthName = computed(() => formatMonthName(shiftMonth(month.value, -1)));
-const isCurrentMonth = computed(() => month.value === currentMonth.value);
 const hasBudgets = computed(() => budgets.value.length > 0);
 const isCopying = computed(() => copyMutation.isPending.value);
 const isCopyingVisible = useDelayedFlag(isCopying);
@@ -68,14 +68,6 @@ const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.val
 
 function readCategoryName(budget: Budget): string {
     return categoriesById.value.get(budget.categoryId)?.name ?? MISSING_NAME;
-}
-
-function showMonth(offset: number): void {
-    month.value = shiftMonth(month.value, offset);
-}
-
-function showCurrentMonth(): void {
-    month.value = currentMonth.value;
 }
 
 function openCreateDialog(): void {
@@ -148,24 +140,7 @@ function confirmRemoval(budget: Budget): void {
             </div>
         </header>
 
-        <div class="month-switcher" role="group" aria-label="Выбор месяца">
-            <Button severity="secondary" text rounded aria-label="Предыдущий месяц" title="Предыдущий месяц" @click="showMonth(-1)">
-                <template #icon>
-                    <svg class="month-switcher__icon" viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M10 3L5 8l5 5" />
-                    </svg>
-                </template>
-            </Button>
-            <h2 :id="MONTH_TITLE_ID" class="month-switcher__title" aria-live="polite">{{ monthName }}</h2>
-            <Button severity="secondary" text rounded aria-label="Следующий месяц" title="Следующий месяц" @click="showMonth(1)">
-                <template #icon>
-                    <svg class="month-switcher__icon" viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M6 3l5 5-5 5" />
-                    </svg>
-                </template>
-            </Button>
-            <Button v-if="!isCurrentMonth" label="Текущий месяц" size="small" severity="secondary" text @click="showCurrentMonth" />
-        </div>
+        <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
 
         <div v-if="isLoading" class="budgets-grid" :aria-busy="true" aria-label="Загрузка бюджетов">
             <template v-if="isLoadingVisible">
@@ -248,30 +223,6 @@ function confirmRemoval(budget: Budget): void {
 
 .budgets-page .page-heading {
     margin-bottom: 0;
-}
-
-.month-switcher {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.month-switcher__title {
-    min-width: 9.5rem;
-    font-size: 1.125rem;
-    font-weight: 600;
-    text-align: center;
-}
-
-.month-switcher__icon {
-    width: 1rem;
-    height: 1rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
 }
 
 .budgets-grid {
