@@ -49,12 +49,12 @@ class EventCreate(BaseModel):
     description: str = Field(default="", max_length=2000)
     event_date: datetime
     kind: Literal["vote", "wheel"] = "vote"
-    movie_limit: int = Field(default=3, ge=1, le=20)
-    spin_seconds: Literal[5, 10, 20, 30] = 10
-    countdown_seconds: Literal[0, 10, 30, 60] = 0
+    movie_limit: int = Field(default=3, ge=1, le=50)
+    spin_seconds: int = Field(default=10, ge=3, le=120)
+    countdown_seconds: int = Field(default=0, ge=0, le=600)
     wheel_mode: Literal["classic", "elimination"] = "classic"
     start_mode: Literal["manual", "idle", "scheduled"] = "manual"
-    idle_minutes: int = Field(default=10, ge=1, le=240)
+    idle_minutes: int = Field(default=10, ge=1, le=1440)
     scheduled_at: datetime | None = None
 
     @model_validator(mode="after")
@@ -174,8 +174,27 @@ class WheelSpinOut(BaseModel):
     sector_offset: float
 
 
+class WheelSettings(BaseModel):
+    movie_limit: int
+    spin_seconds: int
+    countdown_seconds: int
+    wheel_mode: Literal["classic", "elimination"]
+    start_mode: Literal["manual", "idle", "scheduled"]
+    idle_minutes: int
+
+
+class WheelSettingsUpdate(BaseModel):
+    movie_limit: int | None = Field(default=None, ge=1, le=50)
+    spin_seconds: int | None = Field(default=None, ge=3, le=120)
+    countdown_seconds: int | None = Field(default=None, ge=0, le=600)
+    wheel_mode: Literal["classic", "elimination"] | None = None
+    start_mode: Literal["manual", "idle", "scheduled"] | None = None
+    idle_minutes: int | None = Field(default=None, ge=1, le=1440)
+    scheduled_at: datetime | None = None
+
 class WheelState(BaseModel):
     server_time: datetime
+    settings: WheelSettings
     phase: Literal["collecting", "countdown", "spinning", "between", "finished"]
     countdown_to: datetime | None
     spin_at: datetime | None

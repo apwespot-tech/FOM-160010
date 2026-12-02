@@ -73,8 +73,18 @@ export interface User {
     sector_offset: number
   }
   
+  export interface WheelSettings {
+    movie_limit: number
+    spin_seconds: number
+    countdown_seconds: number
+    wheel_mode: 'classic' | 'elimination'
+    start_mode: 'manual' | 'idle' | 'scheduled'
+    idle_minutes: number
+  }
+
   export interface WheelState {
     server_time: string
+    settings: WheelSettings
     phase: WheelPhase
     countdown_to: string | null
     spin_at: string | null

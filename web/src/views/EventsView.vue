@@ -229,13 +229,25 @@ async function createEvent() {
     return
   }
   if (kind.value === 'wheel') {
-    if (!Number.isInteger(movieLimit.value) || movieLimit.value < 1 || movieLimit.value > 20) {
-      formError.value = 'Лимит фильмов: от 1 до 20'
+    if (!Number.isInteger(movieLimit.value) || movieLimit.value < 1 || movieLimit.value > 50) {
+      formError.value = 'Лимит фильмов: от 1 до 50'
+      return
+    }
+    if (!Number.isInteger(spinSeconds.value) || spinSeconds.value < 3 || spinSeconds.value > 120) {
+      formError.value = 'Вращение: от 3 до 120 секунд'
+      return
+    }
+    if (
+      !Number.isInteger(countdownSeconds.value) ||
+      countdownSeconds.value < 0 ||
+      countdownSeconds.value > 600
+    ) {
+      formError.value = 'Отсчёт: от 0 до 600 секунд'
       return
     }
     if (startMode.value === 'idle') {
-      if (!Number.isInteger(idleMinutes.value) || idleMinutes.value < 1 || idleMinutes.value > 240) {
-        formError.value = 'Пауза до запуска: от 1 до 240 минут'
+      if (!Number.isInteger(idleMinutes.value) || idleMinutes.value < 1 || idleMinutes.value > 1440) {
+        formError.value = 'Пауза до запуска: от 1 до 1440 минут'
         return
       }
     }
@@ -570,17 +582,12 @@ onUnmounted(() => {
                 <div class="three">
                   <label class="field">
                     <span class="muted">Фильмов на человека</span>
-                    <input v-model.number="movieLimit" class="input" type="number" min="1" max="20" />
+                    <input v-model.number="movieLimit" class="input" type="number" min="1" max="50" />
                   </label>
 
                   <label class="field">
-                    <span class="muted">Вращение</span>
-                    <select v-model.number="spinSeconds" class="input">
-                      <option :value="5">5 секунд</option>
-                      <option :value="10">10 секунд</option>
-                      <option :value="20">20 секунд</option>
-                      <option :value="30">30 секунд</option>
-                    </select>
+                    <span class="muted">Вращение, секунд (3–120)</span>
+                    <input v-model.number="spinSeconds" class="input" type="number" min="3" max="120" />
                   </label>
 
                   <label class="field">
@@ -603,18 +610,13 @@ onUnmounted(() => {
                   </label>
 
                   <label v-if="startMode === 'manual'" class="field">
-                    <span class="muted">Обратный отсчёт перед вращением</span>
-                    <select v-model.number="countdownSeconds" class="input">
-                      <option :value="0">Без отсчёта</option>
-                      <option :value="10">10 секунд</option>
-                      <option :value="30">30 секунд</option>
-                      <option :value="60">60 секунд</option>
-                    </select>
+                    <span class="muted">Отсчёт перед вращением, секунд (0–600)</span>
+                    <input v-model.number="countdownSeconds" class="input" type="number" min="0" max="600" />
                   </label>
 
                   <label v-if="startMode === 'idle'" class="field">
-                    <span class="muted">Пауза в минутах (от 1 до 240)</span>
-                    <input v-model.number="idleMinutes" class="input" type="number" min="1" max="240" />
+                    <span class="muted">Пауза в минутах (1–1440)</span>
+                    <input v-model.number="idleMinutes" class="input" type="number" min="1" max="1440" />
                   </label>
 
                   <label v-if="startMode === 'scheduled'" class="field">

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Event, Movie, User, WheelSpin
-from app.schemas import WheelMovie, WheelSpinOut, WheelState
+from app.schemas import WheelMovie, WheelSettings, WheelSpinOut, WheelState
 
 LEAD_SECONDS = 3  # запас, чтобы все браузеры успели узнать о старте
 LATE_GRACE_SECONDS = 3
@@ -20,6 +20,10 @@ def utcnow() -> datetime:
 def aware(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=timezone.utc) if value else None
 
+def to_naive_utc(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
 
 def spin_end(spin: WheelSpin) -> datetime:
     return spin.started_at + timedelta(milliseconds=spin.duration_ms)
@@ -75,7 +79,7 @@ def create_spin(
         sectors=sectors,
         started_at=started_at,
         duration_ms=event.spin_seconds * 1000,
-        turns=3 + event.spin_seconds // 4,
+        turns=min(3 + event.spin_seconds // 4, 20),
         sector_offset=0.15 + secrets.randbelow(71) / 100,
     )
     db.add(spin)
@@ -175,6 +179,14 @@ def build_state(db: Session, event: Event, user: User) -> WheelState:
 
     return WheelState(
         server_time=aware(now),
+        settings=WheelSettings(
+            movie_limit=event.movie_limit,
+            spin_seconds=event.spin_seconds,
+            countdown_seconds=event.countdown_seconds,
+            wheel_mode=event.wheel_mode,
+            start_mode=event.start_mode,
+            idle_minutes=event.idle_minutes,
+        ),
         phase=phase,
         countdown_to=aware(countdown_to),
         spin_at=aware(event.spin_at),

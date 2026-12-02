@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user, get_member_event
 from app.models import Event, User, WheelSpin
-from app.schemas import WheelState
+from app.schemas import WheelSettingsUpdate, WheelState
 from app.wheel import (
     LEAD_SECONDS,
     build_state,
@@ -17,6 +17,7 @@ from app.wheel import (
     get_movies,
     get_spins,
     spin_end,
+    to_naive_utc,
     utcnow,
 )
 
@@ -125,5 +126,59 @@ def reset(
 ):
     db.execute(delete(WheelSpin).where(WheelSpin.event_id == event.id))
     event.spin_at = None
+    db.commit()
+    return build_state(db, event, current_user)
+
+
+@router.patch("/settings", response_model=WheelState)
+def update_settings(
+    data: WheelSettingsUpdate,
+    event: Event = Depends(get_wheel_owner_event),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    ensure_due_spin(db, event)
+    fields = data.model_dump(exclude_unset=True)
+    always = {"spin_seconds", "countdown_seconds"}
+    needs_reset = any(key not in always for key in fields)
+    now = utcnow()
+
+    if needs_reset:
+        if get_spins(db, event.id):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Колесо уже запускалось: сбросьте его, чтобы изменить эти настройки",
+            )
+        if event.start_mode == "manual" and event.spin_at is not None and event.spin_at > now:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Идёт отсчёт: отмените запуск, чтобы изменить настройки",
+            )
+
+    for key in ("movie_limit", "spin_seconds", "countdown_seconds", "wheel_mode", "idle_minutes"):
+        if fields.get(key) is not None:
+            setattr(event, key, fields[key])
+
+    if any(key in fields for key in ("start_mode", "idle_minutes", "scheduled_at")):
+        mode = fields.get("start_mode") or event.start_mode
+        if mode == "scheduled":
+            scheduled = fields.get("scheduled_at")
+            if scheduled is None:
+                if event.start_mode != "scheduled" or event.spin_at is None:
+                    raise HTTPException(422, "Укажите время запуска колеса")
+            else:
+                at = to_naive_utc(scheduled)
+                if at <= now:
+                    raise HTTPException(422, "Время запуска должно быть в будущем")
+                event.spin_at = at
+        elif mode == "idle":
+            has_movies = bool(get_movies(db, event.id))
+            event.spin_at = (
+                now + timedelta(minutes=event.idle_minutes) if has_movies else None
+            )
+        else:
+            event.spin_at = None
+        event.start_mode = mode
+
     db.commit()
     return build_state(db, event, current_user)

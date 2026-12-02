@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 
 import { ApiError, api } from '@/api/client'
 import WheelDisc from '@/components/WheelDisc.vue'
@@ -153,6 +153,7 @@ const startHint = computed(() => {
 function applyState(data: WheelState, t0: number, t1: number) {
   offset.value = parseTime(data.server_time) - (t0 + t1) / 2
   wheel.value = data
+  Object.assign(ev.value, data.settings)
 }
 
 async function loadWheel() {
@@ -261,6 +262,129 @@ async function copyText(text: string, kind: 'code' | 'link') {
 
 function authorName(id: number): string {
   return ev.value.participants.find((p: any) => p.id === id)?.name ?? ''
+}
+
+const showSettings = ref(false)
+const savingSettings = ref(false)
+const settingsError = ref('')
+const settingsSaved = ref(false)
+const originalScheduled = ref('')
+
+const draft = reactive({
+  spin_seconds: 10,
+  countdown_seconds: 0,
+  movie_limit: 3,
+  wheel_mode: 'classic' as 'classic' | 'elimination',
+  start_mode: 'manual' as 'manual' | 'idle' | 'scheduled',
+  idle_minutes: 10,
+  scheduled_at: '',
+})
+
+const hasSpins = computed(() => spins.value.length > 0)
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function toLocalInput(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function isInt(value: number, min: number, max: number): boolean {
+  return Number.isInteger(value) && value >= min && value <= max
+}
+
+function openSettings() {
+  settingsError.value = ''
+  settingsSaved.value = false
+  draft.spin_seconds = ev.value.spin_seconds
+  draft.countdown_seconds = ev.value.countdown_seconds
+  draft.movie_limit = ev.value.movie_limit
+  draft.wheel_mode = ev.value.wheel_mode
+  draft.start_mode = ev.value.start_mode
+  draft.idle_minutes = ev.value.idle_minutes
+  const base =
+    spinAt.value !== null && ev.value.start_mode === 'scheduled'
+      ? spinAt.value
+      : serverNow.value + 3_600_000
+  draft.scheduled_at = toLocalInput(base)
+  originalScheduled.value = ev.value.start_mode === 'scheduled' ? draft.scheduled_at : ''
+  showSettings.value = true
+}
+
+async function saveSettings() {
+  settingsError.value = ''
+  settingsSaved.value = false
+
+  if (!isInt(draft.spin_seconds, 3, 120)) {
+    settingsError.value = 'Вращение: от 3 до 120 секунд'
+    return
+  }
+  if (!isInt(draft.countdown_seconds, 0, 600)) {
+    settingsError.value = 'Отсчёт: от 0 до 600 секунд'
+    return
+  }
+
+  const body: Record<string, unknown> = {}
+  if (draft.spin_seconds !== ev.value.spin_seconds) body.spin_seconds = draft.spin_seconds
+  if (draft.countdown_seconds !== ev.value.countdown_seconds) {
+    body.countdown_seconds = draft.countdown_seconds
+  }
+
+  if (!hasSpins.value) {
+    if (!isInt(draft.movie_limit, 1, 50)) {
+      settingsError.value = 'Лимит фильмов: от 1 до 50'
+      return
+    }
+    if (draft.start_mode === 'idle' && !isInt(draft.idle_minutes, 1, 1440)) {
+      settingsError.value = 'Пауза: от 1 до 1440 минут'
+      return
+    }
+    const modeChanged = draft.start_mode !== ev.value.start_mode
+    const scheduledChanged =
+      draft.start_mode === 'scheduled' &&
+      (modeChanged || draft.scheduled_at !== originalScheduled.value)
+    if (scheduledChanged) {
+      const at = new Date(draft.scheduled_at).getTime()
+      if (Number.isNaN(at) || at <= serverNow.value) {
+        settingsError.value = 'Время запуска должно быть в будущем'
+        return
+      }
+      body.scheduled_at = new Date(at).toISOString()
+    }
+    if (draft.movie_limit !== ev.value.movie_limit) body.movie_limit = draft.movie_limit
+    if (draft.wheel_mode !== ev.value.wheel_mode) body.wheel_mode = draft.wheel_mode
+    if (modeChanged) body.start_mode = draft.start_mode
+    if (
+      draft.start_mode === 'idle' &&
+      (modeChanged || draft.idle_minutes !== ev.value.idle_minutes)
+    ) {
+      body.idle_minutes = draft.idle_minutes
+    }
+  }
+
+  if (Object.keys(body).length === 0) {
+    showSettings.value = false
+    return
+  }
+
+  savingSettings.value = true
+  try {
+    const t0 = Date.now()
+    const data = await api<WheelState>(`/events/${ev.value.id}/wheel/settings`, {
+      method: 'PATCH',
+      body,
+    })
+    applyState(data, t0, Date.now())
+    originalScheduled.value = draft.start_mode === 'scheduled' ? draft.scheduled_at : ''
+    settingsSaved.value = true
+    setTimeout(() => (settingsSaved.value = false), 2500)
+  } catch (e) {
+    settingsError.value = e instanceof ApiError ? e.message : 'Не удалось сохранить настройки'
+  } finally {
+    savingSettings.value = false
+  }
 }
 
 // конфетти, когда на глазах закончилось вращение
@@ -486,6 +610,100 @@ onUnmounted(() => {
           >
             Сбросить колесо
           </button>
+        </div>
+
+        <div v-if="isOwner" class="settings-wrap">
+          <button
+            class="btn btn-ghost btn-sm"
+            type="button"
+            @click="showSettings ? (showSettings = false) : openSettings()"
+          >
+            {{ showSettings ? 'Скрыть настройки' : 'Настройки колеса' }}
+          </button>
+
+          <form v-if="showSettings" class="card settings-card" @submit.prevent="saveSettings">
+            <p class="label">Настройки колеса</p>
+
+            <label class="field">
+              <span class="muted">Длительность вращения, секунд (3–120)</span>
+              <input v-model.number="draft.spin_seconds" class="input" type="number" min="3" max="120" />
+              <span class="quick">
+                <button
+                  v-for="s in [5, 10, 20, 30, 60]"
+                  :key="s"
+                  type="button"
+                  class="chip-sm"
+                  :class="{ active: draft.spin_seconds === s }"
+                  @click="draft.spin_seconds = s"
+                >
+                  {{ s }} с
+                </button>
+              </span>
+            </label>
+
+            <label v-if="draft.start_mode === 'manual'" class="field">
+              <span class="muted">Отсчёт перед вращением, секунд (0–600)</span>
+              <input
+                v-model.number="draft.countdown_seconds"
+                class="input"
+                type="number"
+                min="0"
+                max="600"
+              />
+            </label>
+
+            <fieldset class="locked-group" :disabled="hasSpins">
+              <div class="two">
+                <label class="field">
+                  <span class="muted">Режим</span>
+                  <select v-model="draft.wheel_mode" class="input">
+                    <option value="classic">Классика</option>
+                    <option value="elimination">На убывание</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="muted">Фильмов на человека (1–50)</span>
+                  <input v-model.number="draft.movie_limit" class="input" type="number" min="1" max="50" />
+                </label>
+              </div>
+
+              <label class="field">
+                <span class="muted">Запуск колеса</span>
+                <select v-model="draft.start_mode" class="input">
+                  <option value="manual">Вручную (кнопкой организатора)</option>
+                  <option value="idle">Через паузу после последнего фильма</option>
+                  <option value="scheduled">В назначенное время</option>
+                </select>
+              </label>
+
+              <label v-if="draft.start_mode === 'idle'" class="field">
+                <span class="muted">Пауза, минут (1–1440)</span>
+                <input v-model.number="draft.idle_minutes" class="input" type="number" min="1" max="1440" />
+              </label>
+
+              <label v-if="draft.start_mode === 'scheduled'" class="field">
+                <span class="muted">Время запуска</span>
+                <input v-model="draft.scheduled_at" class="input" type="datetime-local" />
+              </label>
+            </fieldset>
+
+            <p v-if="hasSpins" class="muted small">
+              Режим, запуск и лимит можно менять до первого вращения или после сброса колеса.
+              Длительность вращения и отсчёт действуют на следующие круги.
+            </p>
+
+            <p v-if="settingsError" class="error">{{ settingsError }}</p>
+            <p v-else-if="settingsSaved" class="saved">Сохранено</p>
+
+            <div class="settings-actions">
+              <button type="button" class="btn btn-ghost btn-sm" @click="showSettings = false">
+                Закрыть
+              </button>
+              <button class="btn btn-sm" type="submit" :disabled="savingSettings">
+                {{ savingSettings ? 'Сохраняем…' : 'Сохранить' }}
+              </button>
+            </div>
+          </form>
         </div>
 
         <p v-if="actionError" class="error">{{ actionError }}</p>
@@ -936,5 +1154,103 @@ onUnmounted(() => {
     transform: translateY(120vh) rotate(540deg);
     opacity: 0.2;
   }
+}
+
+.settings-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 520px);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .two {
+    grid-template-columns: 1fr;
+  }
+}
+
+.locked-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.locked-group:disabled {
+  opacity: 0.55;
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-sm {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-sm.active {
+  border-color: var(--pink);
+  color: #fff;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.saved {
+  margin: 0;
+  color: #7ee0a5;
+  font-weight: 600;
+}
+
+select.input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23b9a7da' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px;
+}
+
+select.input option {
+  background: #1a0a2e;
 }
 </style>
