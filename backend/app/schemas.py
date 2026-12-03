@@ -15,7 +15,7 @@ class UserCreate(UserBase):
 class UserResponse(UserBase):
     id: int
     created_at: datetime
-
+    
     class Config:
         from_attributes = True
 
@@ -56,6 +56,26 @@ class BookResponse(BookBase):
     is_available: bool
     owner_id: int
     created_at: datetime
+    
+    class Config:
+        from_attributes = True
 
+
+class BookRequestBase(BaseModel):
+    book_id: int
+
+
+class BookRequestCreate(BookRequestBase):
+    pass
+
+
+class BookRequestResponse(BaseModel):
+    id: int
+    book_id: int
+    requester_id: int
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    
     class Config:
         from_attributes = True

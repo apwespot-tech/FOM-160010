@@ -41,8 +41,7 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
     db.refresh(db_user)
     return db_user
 
-@app.post("/login", response_model=schemas.Token)
-@app.post("/login", response_model=schemas.Token)
+@app.post("/login", response_model=schemas.Token)  # ← ОДИН декоратор
 def login(user_credentials: schemas.UserLogin, db: Session = Depends(get_db)):
     db_user = db.query(models.User).filter(models.User.email == user_credentials.email).first()
     
@@ -150,3 +149,155 @@ def delete_book(
     db.delete(db_book)
     db.commit()
     return {"message": "Книга удалена"}
+
+# --- Эндпоинты для Заявок ---
+
+@app.post("/requests/", response_model=schemas.BookRequestResponse, status_code=201)
+def create_request(
+    request: schemas.BookRequestCreate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    db_book = db.query(models.Book).filter(models.Book.id == request.book_id).first()
+    if db_book is None:
+        raise HTTPException(status_code=404, detail="Книга не найдена")
+    if db_book.owner_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Нельзя создать заявку на свою книгу")
+    if not db_book.is_available:
+        raise HTTPException(status_code=400, detail="Книга недоступна")
+
+    # Проверка на дубликат активной заявки
+    existing = db.query(models.BookRequest).filter(
+        models.BookRequest.book_id == request.book_id,
+        models.BookRequest.requester_id == current_user.id,
+        models.BookRequest.status.in_([
+            models.RequestStatus.PENDING,
+            models.RequestStatus.APPROVED
+        ])
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="У вас уже есть активная заявка на эту книгу")
+
+    db_request = models.BookRequest(
+        book_id=request.book_id,
+        requester_id=current_user.id,
+        status=models.RequestStatus.PENDING
+    )
+    db.add(db_request)
+    db.commit()
+    db.refresh(db_request)
+    return db_request
+
+@app.get("/requests/my", response_model=List[schemas.BookRequestResponse])
+def read_my_requests(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    return db.query(models.BookRequest).filter(
+        models.BookRequest.requester_id == current_user.id
+    ).all()
+
+@app.get("/requests/received", response_model=List[schemas.BookRequestResponse])
+def read_received_requests(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    my_book_ids = db.query(models.Book.id).filter(
+        models.Book.owner_id == current_user.id
+    ).all()
+    my_book_ids = [b[0] for b in my_book_ids]
+    return db.query(models.BookRequest).filter(
+        models.BookRequest.book_id.in_(my_book_ids)
+    ).all()
+
+# Новый эндпоинт: заявка по ID
+@app.get("/requests/{request_id}", response_model=schemas.BookRequestResponse)
+def read_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    db_request = db.query(models.BookRequest).filter(
+        models.BookRequest.id == request_id
+    ).first()
+    if db_request is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    # Доступ: requester или owner книги
+    db_book = db.query(models.Book).filter(models.Book.id == db_request.book_id).first()
+    if db_request.requester_id != current_user.id and db_book.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Нет доступа к этой заявке")
+    return db_request
+
+@app.post("/requests/{request_id}/approve", response_model=schemas.BookRequestResponse)
+def approve_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    db_request = db.query(models.BookRequest).filter(
+        models.BookRequest.id == request_id
+    ).first()
+    if db_request is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    
+    db_book = db.query(models.Book).filter(models.Book.id == db_request.book_id).first()
+    if db_book.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Только владелец книги может одобрить заявку")
+    
+    if db_request.status != models.RequestStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Заявка уже обработана")
+
+    db_request.status = models.RequestStatus.APPROVED
+    db_book.is_available = False
+    db.commit()
+    db.refresh(db_request)
+    return db_request
+
+@app.post("/requests/{request_id}/reject", response_model=schemas.BookRequestResponse)
+def reject_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    db_request = db.query(models.BookRequest).filter(
+        models.BookRequest.id == request_id
+    ).first()
+    if db_request is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    
+    db_book = db.query(models.Book).filter(models.Book.id == db_request.book_id).first()
+    if db_book.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Только владелец книги может отклонить заявку")
+    
+    if db_request.status != models.RequestStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Заявка уже обработана")
+
+    db_request.status = models.RequestStatus.REJECTED
+    db.commit()
+    db.refresh(db_request)
+    return db_request
+
+@app.post("/requests/{request_id}/return", response_model=schemas.BookRequestResponse)
+def return_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    db_request = db.query(models.BookRequest).filter(
+        models.BookRequest.id == request_id
+    ).first()
+    if db_request is None:
+        raise HTTPException(status_code=404, detail="Заявка не найдена")
+    
+    db_book = db.query(models.Book).filter(models.Book.id == db_request.book_id).first()
+    if db_book.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Только владелец книги может отметить возврат")
+    
+    if db_request.status != models.RequestStatus.APPROVED:
+        raise HTTPException(status_code=400, detail="Можно вернуть только одобренную заявку")
+
+    db_request.status = models.RequestStatus.RETURNED
+    db_book.is_available = True
+    db.commit()
+    db.refresh(db_request)
+    return db_request
