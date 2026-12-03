@@ -5,6 +5,11 @@ from datetime import datetime
 
 Base = declarative_base()
 
+class RequestStatus:
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    RETURNED = "returned"
 
 class User(Base):
     __tablename__ = "users"
@@ -16,7 +21,7 @@ class User(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     books = relationship("Book", back_populates="owner")
-
+    requests = relationship("BookRequest", back_populates="requester")
 
 class Book(Base):
     __tablename__ = "books"
@@ -32,3 +37,17 @@ class Book(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     owner = relationship("User", back_populates="books")
+    requests = relationship("BookRequest", back_populates="book")
+
+class BookRequest(Base):
+    __tablename__ = "book_requests"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    book_id = Column(Integer, ForeignKey("books.id"), nullable=False)
+    requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    status = Column(String(20), default="pending")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    book = relationship("Book", back_populates="requests")
+    requester = relationship("User", back_populates="requests")
