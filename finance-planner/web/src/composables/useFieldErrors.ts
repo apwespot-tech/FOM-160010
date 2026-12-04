@@ -29,6 +29,25 @@ export function useFieldErrors() {
         fieldErrors.value = { ...errors };
     }
 
+    // Ошибка поля, которого нет на экране, не видна, а кнопку сохранения молча блокировала бы. Поэтому под полями остаются
+    // только ошибки показанных полей, а тексты остальных возвращаются вызывающему для общего сообщения формы
+    function placeFieldErrors(errors: FieldErrors, shownFieldNames: readonly string[]): string[] {
+        const placedErrors: FieldErrors = {};
+        const hiddenMessages: string[] = [];
+
+        for (const [fieldName, message] of Object.entries(errors)) {
+            if (shownFieldNames.includes(fieldName)) {
+                placedErrors[fieldName] = message;
+            } else {
+                hiddenMessages.push(message);
+            }
+        }
+
+        fieldErrors.value = placedErrors;
+
+        return hiddenMessages;
+    }
+
     function clearFieldErrors(): void {
         fieldErrors.value = {};
     }
@@ -65,6 +84,7 @@ export function useFieldErrors() {
         describeInput,
         fieldErrors,
         hasFieldErrors,
+        placeFieldErrors,
         replaceFieldErrors,
         setFieldError,
     };

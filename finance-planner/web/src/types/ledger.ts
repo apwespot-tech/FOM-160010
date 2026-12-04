@@ -64,6 +64,11 @@ export interface Category {
     isCommon: boolean;
 }
 
+export interface CategoryInput {
+    name: string;
+    kind: CategoryKind;
+}
+
 export interface OperationBody {
     id: number;
     kind: OperationKind;
@@ -73,6 +78,7 @@ export interface OperationBody {
     date: string;
     note: string;
     transfer_id: number | null;
+    recurring_rule_id: number | null;
     created_at: string;
 }
 
@@ -90,6 +96,7 @@ export interface Operation {
     date: string;
     note: string;
     transferId: number | null;
+    recurringRuleId: number | null;
     createdAt: string;
 }
 
@@ -123,3 +130,35 @@ export interface OperationInput {
 
 export type OperationValues = Omit<OperationInput, "kind">;
 export type OperationChanges = Partial<OperationValues>;
+
+export interface TransferBody {
+    id: number;
+    from_account_id: number;
+    to_account_id: number;
+    amount_out: string;
+    amount_in: string;
+    exchange_difference: string;
+    date: string;
+    note: string;
+    created_at: string;
+}
+
+export interface Transfer {
+    id: number;
+    fromAccountId: number;
+    toAccountId: number;
+    amountOut: string;
+    amountIn: string;
+    exchangeDifference: string;
+    date: string;
+    note: string;
+    createdAt: string;
+}
+
+export interface TransferInput {
+    fromAccountId: number;
+    toAccountId: number;
+    amountOut: string;
+    date: string;
+    note: string;
+}

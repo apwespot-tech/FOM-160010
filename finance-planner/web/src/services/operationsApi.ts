@@ -25,6 +25,7 @@ function toOperation(body: OperationBody): Operation {
         date: body.date,
         note: body.note,
         transferId: body.transfer_id,
+        recurringRuleId: body.recurring_rule_id,
         createdAt: body.created_at,
     };
 }

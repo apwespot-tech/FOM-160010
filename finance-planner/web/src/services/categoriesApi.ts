@@ -1,8 +1,14 @@
-import type { Category, CategoryBody } from "../types/ledger";
+import type { Category, CategoryBody, CategoryInput } from "../types/ledger";
 import { requestJson } from "./apiClient";
+
+const CATEGORIES_ENDPOINT = "/api/categories";
 
 interface CategoryListBody {
     items: CategoryBody[];
+}
+
+function buildCategoryUrl(categoryId: number): string {
+    return `${CATEGORIES_ENDPOINT}/${categoryId}`;
 }
 
 function toCategory(body: CategoryBody): Category {
@@ -15,7 +21,23 @@ function toCategory(body: CategoryBody): Category {
 }
 
 export async function fetchCategories(): Promise<Category[]> {
-    const body = await requestJson<CategoryListBody>("/api/categories");
+    const body = await requestJson<CategoryListBody>(CATEGORIES_ENDPOINT);
 
     return body.items.map(toCategory);
+}
+
+export async function createCategory(input: CategoryInput): Promise<Category> {
+    const body = await requestJson<CategoryBody>(CATEGORIES_ENDPOINT, { method: "POST", body: { name: input.name, kind: input.kind } });
+
+    return toCategory(body);
+}
+
+export async function renameCategory(categoryId: number, name: string): Promise<Category> {
+    const body = await requestJson<CategoryBody>(buildCategoryUrl(categoryId), { method: "PATCH", body: { name } });
+
+    return toCategory(body);
+}
+
+export async function deleteCategory(categoryId: number): Promise<void> {
+    await requestJson<undefined>(buildCategoryUrl(categoryId), { method: "DELETE" });
 }

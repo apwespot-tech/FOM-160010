@@ -17,6 +17,10 @@ ACCOUNT_KIND_MAX_LENGTH = 16
 CURRENCY_CODE_LENGTH = 3
 CATEGORY_KIND_MAX_LENGTH = 8
 OPERATION_KIND_MAX_LENGTH = 12
+RULE_NAME_MAX_LENGTH = 100
+RULE_FREQUENCY_MAX_LENGTH = 8
+MONTH_DAY_RANGE = (1, 31)
+WEEK_DAY_RANGE = (1, 7)
 
 
 class AccountKind(models.TextChoices):
@@ -28,6 +32,11 @@ class AccountKind(models.TextChoices):
 class CategoryKind(models.TextChoices):
     INCOME = "income", "Доход"
     EXPENSE = "expense", "Расход"
+
+
+class RuleFrequency(models.TextChoices):
+    MONTHLY = "monthly", "Ежемесячно"
+    WEEKLY = "weekly", "Еженедельно"
 
 
 class OperationKind(models.TextChoices):
@@ -42,6 +51,12 @@ TRANSFER_OPERATION_KINDS = [OperationKind.TRANSFER_OUT.value, OperationKind.TRAN
 
 INCREASING_OPERATION_KINDS = [OperationKind.INCOME.value, OperationKind.TRANSFER_IN.value]
 DECREASING_OPERATION_KINDS = [OperationKind.EXPENSE.value, OperationKind.TRANSFER_OUT.value]
+
+# День подходит периодичности. Две ветки заодно ограничивают и список периодичностей
+MONTHLY_DAY_CONDITION = Q(frequency=RuleFrequency.MONTHLY, day__range=MONTH_DAY_RANGE)
+WEEKLY_DAY_CONDITION = Q(frequency=RuleFrequency.WEEKLY, day__range=WEEK_DAY_RANGE)
+RULE_END_AFTER_START_CONDITION = Q(end_date__isnull=True) | Q(end_date__gte=F("start_date"))
+RULE_NEXT_AFTER_START_CONDITION = Q(next_date__gte=F("start_date"))
 
 # Доход и расход относятся к категории, операции перевода к переводу. Две ветки заодно ограничивают и список видов
 CATEGORY_OPERATION_CONDITION = Q(kind__in=CATEGORY_OPERATION_KINDS, category__isnull=False, transfer__isnull=True)
@@ -78,6 +93,16 @@ class CategoryQuerySet(models.QuerySet):
 
 class OperationQuerySet(models.QuerySet):
     def for_user(self, user: AbstractBaseUser) -> OperationQuerySet:
+        return self.filter(user=user)
+
+
+class TransferQuerySet(models.QuerySet):
+    def for_user(self, user: AbstractBaseUser) -> TransferQuerySet:
+        return self.filter(user=user)
+
+
+class RecurringRuleQuerySet(models.QuerySet):
+    def for_user(self, user: AbstractBaseUser) -> RecurringRuleQuerySet:
         return self.filter(user=user)
 
 
@@ -158,6 +183,8 @@ class Transfer(models.Model):
     note = models.CharField("заметка", max_length=NOTE_MAX_LENGTH, blank=True, default="")
     created_at = models.DateTimeField("создан", auto_now_add=True)
 
+    objects = TransferQuerySet.as_manager()
+
     class Meta:
         verbose_name = "перевод"
         verbose_name_plural = "переводы"
@@ -171,6 +198,40 @@ class Transfer(models.Model):
         return f"{self.date} {self.amount_out}"
 
 
+class RecurringRule(models.Model):
+    # Модель лежит в ledger, а не в recurring: операция ссылается на правило, а правило на счёт и категорию,
+    # и в разных приложениях эти ссылки дали бы цикл. Вид операций правила не хранится: он равен виду категории
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="recurring_rules", verbose_name="владелец")
+    name = models.CharField("название", max_length=RULE_NAME_MAX_LENGTH)
+    account = models.ForeignKey(Account, on_delete=models.RESTRICT, related_name="recurring_rules", verbose_name="счёт")
+    category = models.ForeignKey(Category, on_delete=models.RESTRICT, related_name="recurring_rules", verbose_name="категория")
+    amount = models.DecimalField("сумма", max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES)
+    frequency = models.CharField("периодичность", max_length=RULE_FREQUENCY_MAX_LENGTH, choices=RuleFrequency.choices)
+    day = models.SmallIntegerField("день")
+    start_date = models.DateField("начало")
+    end_date = models.DateField("конец", null=True, blank=True)
+    is_active = models.BooleanField("включено", default=True)
+    # Следующая необработанная плановая дата. Двигается только вперёд, поэтому каждая дата обрабатывается один раз
+    next_date = models.DateField("следующая дата")
+    created_at = models.DateTimeField("создано", auto_now_add=True)
+
+    objects = RecurringRuleQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "периодическое правило"
+        verbose_name_plural = "периодические правила"
+
+        constraints = [
+            models.CheckConstraint(condition=Q(amount__gt=0), name="ledger_recurringrule_amount_positive"),
+            models.CheckConstraint(condition=MONTHLY_DAY_CONDITION | WEEKLY_DAY_CONDITION, name="ledger_recurringrule_day_valid"),
+            models.CheckConstraint(condition=RULE_END_AFTER_START_CONDITION, name="ledger_recurringrule_end_after_start"),
+            models.CheckConstraint(condition=RULE_NEXT_AFTER_START_CONDITION, name="ledger_recurringrule_next_after_start"),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Operation(models.Model):
     # Отдельные индексы по владельцу и счёту не создаются: их покрывают составные индексы с датой в Meta.indexes
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, db_index=False, related_name="operations", verbose_name="владелец")
@@ -181,6 +242,21 @@ class Operation(models.Model):
     date = models.DateField("дата")
     note = models.CharField("заметка", max_length=NOTE_MAX_LENGTH, blank=True, default="")
     transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, null=True, blank=True, related_name="operations", verbose_name="перевод")
+
+    # Удалённое правило оставляет созданные им операции, а плановая дата остаётся в них как след срабатывания.
+    # Отдельный индекс внешнего ключа не нужен: операции правила находит частичный уникальный индекс пары «правило и плановая дата»,
+    # а обычный индекс хранил бы запись и для каждой операции без правила
+    recurring_rule = models.ForeignKey(
+        RecurringRule,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_index=False,
+        related_name="operations",
+        verbose_name="правило",
+    )
+
+    planned_date = models.DateField("плановая дата", null=True, blank=True)
     created_at = models.DateTimeField("создана", auto_now_add=True)
 
     objects = OperationQuerySet.as_manager()
@@ -199,6 +275,17 @@ class Operation(models.Model):
                 fields=["transfer", "kind"],
                 condition=Q(transfer__isnull=False),
                 name="ledger_operation_unique_transfer_kind",
+            ),
+            # Пара «правило и плановая дата» уникальна. Параллельные запуски разводит блокировка строки правила, а ключ страхует
+            # от повторного начисления, если next_date вернули назад вручную или из-за ошибки в коде
+            models.UniqueConstraint(
+                fields=["recurring_rule", "planned_date"],
+                condition=Q(recurring_rule__isnull=False),
+                name="ledger_operation_unique_rule_date",
+            ),
+            models.CheckConstraint(
+                condition=Q(recurring_rule__isnull=True) | Q(planned_date__isnull=False),
+                name="ledger_operation_rule_has_planned_date",
             ),
         ]
 

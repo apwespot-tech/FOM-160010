@@ -31,3 +31,13 @@ describe("describeInput", () => {
         expect(describeInput("operation-note", "note")["aria-describedby"]).toBeUndefined();
     });
 });
+
+describe("placeFieldErrors", () => {
+    it("keeps errors of shown fields and returns the others", () => {
+        const { fieldErrors, placeFieldErrors } = useFieldErrors();
+        const hiddenMessages = placeFieldErrors({ amount: "Сумма больше нуля", month: "Месяц в прошлом" }, ["amount", "category_id"]);
+
+        expect(fieldErrors.value).toEqual({ amount: "Сумма больше нуля" });
+        expect(hiddenMessages).toEqual(["Месяц в прошлом"]);
+    });
+});

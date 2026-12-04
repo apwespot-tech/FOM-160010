@@ -213,9 +213,10 @@ def test_delete_unused_account(send_json: JsonSender, card_account: Account) -> 
 def test_delete_account_with_operations_is_refused(send_json: JsonSender, card_account: Account, groceries: Category) -> None:
     make_operation(card_account, groceries)
     response = send_json("DELETE", build_account_url(card_account))
+    expected_detail = "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Его можно перенести в архив"
 
     assert response.status_code == HTTPStatus.CONFLICT
-    assert response.json() == {"code": "account_in_use", "detail": "Счёт нельзя удалить: на него ссылаются операции. Его можно перенести в архив"}
+    assert response.json() == {"code": "account_in_use", "detail": expected_detail}
     assert Account.objects.filter(id=card_account.id).exists()
 
 

@@ -44,7 +44,7 @@ def make_operation(
 
 
 def make_transfer(from_account: Account, to_account: Account, amount: str, operation_date: date = DEFAULT_OPERATION_DATE) -> Transfer:
-    # Маршрутов переводов ещё нет, поэтому пара операций перевода создаётся напрямую, как её создаст сервис переводов
+    # Перевод пишется напрямую, мимо проверок сервиса: тестам нужен и перевод на счёт, который уже в архиве
     transfer_amount = Decimal(amount)
 
     transfer = Transfer.objects.create(

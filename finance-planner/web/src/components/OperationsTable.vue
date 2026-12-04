@@ -5,7 +5,7 @@ import DataTable from "primevue/datatable";
 import type { DataTablePageEvent, DataTableSortEvent } from "primevue/datatable";
 import { computed } from "vue";
 
-import type { Account, Category, Operation, OperationSort } from "../types/ledger";
+import type { Account, Category, Operation, OperationKind, OperationSort } from "../types/ledger";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
 
 const DEFAULT_CURRENCY = "RUB";
@@ -13,9 +13,12 @@ const DATE_FIELD = "date";
 const ASCENDING_ORDER = 1;
 const DESCENDING_ORDER = -1;
 const ROWS_PER_PAGE_OPTIONS = [20, 50, 100];
-// Текст виден и на сенсорном экране, где всплывающую подсказку не прочесть
-const TRANSFER_NOTE = "Часть перевода";
 const MISSING_NAME = "нет данных";
+
+const TRANSFER_DIRECTIONS: Partial<Record<OperationKind, string>> = {
+    transfer_out: "списание",
+    transfer_in: "зачисление",
+};
 
 const props = defineProps<{
     operations: Operation[];
@@ -27,6 +30,7 @@ const props = defineProps<{
     accounts: Account[];
     categories: Category[];
     busyOperationIds: ReadonlySet<number>;
+    busyTransferIds: ReadonlySet<number>;
 }>();
 
 const emit = defineEmits<{
@@ -34,6 +38,7 @@ const emit = defineEmits<{
     sort: [sort: OperationSort];
     edit: [operation: Operation];
     remove: [operation: Operation];
+    removeTransfer: [operation: Operation];
 }>();
 
 const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
@@ -70,9 +75,16 @@ function isTransferPart(operation: Operation): boolean {
     return operation.transferId !== null;
 }
 
-// Пока строка удаляется, её кнопки недоступны: повторное нажатие отправило бы второй DELETE
+function isRuleOperation(operation: Operation): boolean {
+    return operation.recurringRuleId !== null;
+}
+
+// Пока строка удаляется, её кнопки недоступны: повторное нажатие отправило бы второй DELETE.
+// Обе части перевода блокируются вместе, ведь удаляется весь перевод
 function isBusy(operation: Operation): boolean {
-    return props.busyOperationIds.has(operation.id);
+    const isTransferBusy = operation.transferId !== null && props.busyTransferIds.has(operation.transferId);
+
+    return props.busyOperationIds.has(operation.id) || isTransferBusy;
 }
 
 function describeOperation(operation: Operation): string {
@@ -85,6 +97,14 @@ function readEditLabel(operation: Operation): string {
 
 function readRemovalLabel(operation: Operation): string {
     return `Удалить операцию: ${describeOperation(operation)}`;
+}
+
+// Слово «Перевод» уже есть в начале подписи, поэтому из категории части перевода берётся только направление,
+// а счёт отличает два одинаковых перевода за день
+function readTransferRemovalLabel(operation: Operation): string {
+    const direction = TRANSFER_DIRECTIONS[operation.kind] ?? "";
+
+    return `Удалить перевод целиком: ${direction} от ${operation.date} на ${readAmountText(operation)}, счёт ${readAccountName(operation)}`;
 }
 
 function changePage(event: DataTablePageEvent): void {
@@ -101,6 +121,10 @@ function requestEdit(operation: Operation): void {
 
 function requestRemoval(operation: Operation): void {
     emit("remove", operation);
+}
+
+function requestTransferRemoval(operation: Operation): void {
+    emit("removeTransfer", operation);
 }
 </script>
 
@@ -134,8 +158,21 @@ function requestRemoval(operation: Operation): void {
         <Column header="Категория">
             <template #body="{ data }">
                 <div class="operations-table__category">
-                    <span>{{ readCategoryName(data) }}</span>
-                    <span class="operations-table__details money">{{ data.date }}</span>
+                    <span class="operations-table__category-name">
+                        <svg v-if="isTransferPart(data)" class="operations-table__transfer-icon" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
+                        </svg>
+                        <span>{{ readCategoryName(data) }}</span>
+                        <span v-if="isRuleOperation(data)" class="operations-table__rule-mark" title="Создана периодическим правилом">
+                            <svg class="operations-table__rule-icon" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M13 6A5.25 5.25 0 0 0 3.4 4.4M3 2v3h3M3 10a5.25 5.25 0 0 0 9.6 1.6M13 14v-3h-3" />
+                            </svg>
+                            <span class="visually-hidden">, по периодическому правилу</span>
+                        </span>
+                    </span>
+                    <span class="operations-table__details money">
+                        {{ data.date }}<span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
+                    </span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
                     <span v-if="data.note" class="operations-table__details operations-table__note-line" :title="data.note">{{ data.note }}</span>
                 </div>
@@ -163,7 +200,24 @@ function requestRemoval(operation: Operation): void {
                 <span class="visually-hidden">Действия</span>
             </template>
             <template #body="{ data }">
-                <div v-if="isTransferPart(data)" class="operations-table__transfer">{{ TRANSFER_NOTE }}</div>
+                <div v-if="isTransferPart(data)" class="operations-table__actions">
+                    <Button
+                        severity="danger"
+                        text
+                        rounded
+                        size="small"
+                        :aria-label="readTransferRemovalLabel(data)"
+                        title="Удалить перевод"
+                        :disabled="isBusy(data)"
+                        @click="requestTransferRemoval(data)"
+                    >
+                        <template #icon>
+                            <svg class="operations-table__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.75 8.5h5.5l.75-8.5" />
+                            </svg>
+                        </template>
+                    </Button>
+                </div>
                 <div v-else class="operations-table__actions">
                     <Button
                         severity="secondary"
@@ -228,6 +282,38 @@ function requestRemoval(operation: Operation): void {
     min-width: 0;
 }
 
+.operations-table__category-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.operations-table__transfer-icon {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    fill: none;
+    stroke: var(--color-text-secondary);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.operations-table__rule-mark {
+    display: inline-flex;
+    color: var(--color-text-secondary);
+}
+
+.operations-table__rule-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .operations-table__details {
     display: none;
     color: var(--color-text-secondary);
@@ -279,11 +365,6 @@ function requestRemoval(operation: Operation): void {
     gap: 0.25rem;
 }
 
-.operations-table__transfer {
-    color: var(--color-text-secondary);
-    font-size: 0.8125rem;
-}
-
 .operations-table__icon {
     width: 1rem;
     height: 1rem;
@@ -308,9 +389,10 @@ function requestRemoval(operation: Operation): void {
         width: auto;
     }
 
+    /* На ширине 320 px шестизначная сумма, подпись перевода и две кнопки занимают всю строку: поля ячеек и кнопок поуже */
     .operations-table :deep(.p-datatable-tbody > tr > td),
     .operations-table :deep(.p-datatable-thead > tr > th) {
-        padding: 0.625rem 0.25rem;
+        padding: 0.625rem 0.125rem;
     }
 
     .operations-table__note-line {
@@ -318,11 +400,16 @@ function requestRemoval(operation: Operation): void {
     }
 
     .operations-table__amount {
-        font-size: 0.9375rem;
+        font-size: 0.875rem;
     }
 
     .operations-table__actions {
         gap: 0;
+    }
+
+    .operations-table__actions :deep(.p-button) {
+        width: 1.75rem;
+        height: 1.75rem;
     }
 
     .operations-table :deep(.operations-table__actions-header) {

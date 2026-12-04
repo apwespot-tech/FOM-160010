@@ -7,6 +7,9 @@ import pytest
 from finance_planner.testing import JsonSender
 from users.models import User
 
+# Счета, категории, второй пользователь и замороженное время нужны тестам учёта, планов и правил
+pytest_plugins = ["ledger.tests.fixtures"]
+
 CSRF_URL = "/api/auth/csrf"
 CSRF_COOKIE_NAME = "csrftoken"
 CSRF_HEADER_NAME = "X-CSRFToken"

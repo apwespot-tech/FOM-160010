@@ -29,9 +29,10 @@ const KIND_INPUT_ID = "account-kind";
 const KIND_LABEL_ID = buildLabelId(KIND_INPUT_ID);
 const BALANCE_INPUT_ID = "account-initial-balance";
 const ARCHIVE_INPUT_ID = "account-archived";
+const ARCHIVE_LABEL = "Счёт в архиве: скрыт из выбора, не принимает новые операции, а его периодические правила выключаются";
 const KIND_HINT = "Тип после создания не меняется";
 const BALANCE_HINT = "Сколько денег было на счёте до первой операции, можно с минусом";
-const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH} знаков`;
+const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 // Пример записан так же, как суммы выводятся на экран: с пробелом между разрядами и знаком минуса. Ввод принимает и дефис
 const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 15${NON_BREAKING_SPACE}000.50 или ${MINUS_SIGN}250`;
 
@@ -239,7 +240,7 @@ async function save(): Promise<void> {
 
             <div v-if="isEditing" class="dialog-form__checkbox">
                 <Checkbox v-model="form.isArchived" :input-id="ARCHIVE_INPUT_ID" binary />
-                <label :for="ARCHIVE_INPUT_ID">Счёт в архиве: скрыт из выбора и не принимает новые операции</label>
+                <label :for="ARCHIVE_INPUT_ID">{{ ARCHIVE_LABEL }}</label>
             </div>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>

@@ -13,14 +13,15 @@ import { useFieldErrors } from "../composables/useFieldErrors";
 import { ApiError, describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import { checkNewPassword, checkNewUsername, checkPasswordConfirmation, PASSWORD_MIN_LENGTH } from "../utils/formChecks";
+import { NON_BREAKING_SPACE } from "../utils/money";
 import { buildReturnQuery, readReturnPath } from "../utils/returnPath";
 import { readBrowserTimeZone } from "../utils/timeZones";
 
 const USERNAME_INPUT_ID = "register-username";
 const PASSWORD_INPUT_ID = "register-password";
 const CONFIRMATION_INPUT_ID = "register-password-confirmation";
-const USERNAME_HINT = "Буквы, цифры и знаки @ . + - _, от 3 до 150 знаков";
-const PASSWORD_HINT = `Не короче ${PASSWORD_MIN_LENGTH} знаков, не только цифры и не похож на логин`;
+const USERNAME_HINT = `Буквы, цифры и знаки @ . + - _, от 3 до 150${NON_BREAKING_SPACE}знаков`;
+const PASSWORD_HINT = `Не короче ${PASSWORD_MIN_LENGTH}${NON_BREAKING_SPACE}знаков, не только цифры и не похож на логин`;
 
 const session = useSessionStore();
 const route = useRoute();

@@ -16,6 +16,10 @@ export function useNotifier() {
         toast.add({ severity: "error", summary: ERROR_SUMMARY, detail: describeError(error), life: NOTIFICATION_LIFE_MS });
     }
 
+    function notifyInfo(summary: string, detail: string): void {
+        toast.add({ severity: "info", summary, detail, life: NOTIFICATION_LIFE_MS });
+    }
+
     function notifyFailure(detail: string): void {
         toast.add({ severity: "error", summary: ERROR_SUMMARY, detail, life: NOTIFICATION_LIFE_MS });
     }
@@ -23,6 +27,7 @@ export function useNotifier() {
     return {
         notifyError,
         notifyFailure,
+        notifyInfo,
         notifySuccess,
     };
 }

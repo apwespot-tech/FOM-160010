@@ -5,13 +5,13 @@ from http import HTTPStatus
 from django.test import Client
 import pytest
 
-from ledger.models import Account, Category, Operation, Transfer
+from ledger.models import Account, Category, Operation, RecurringRule, Transfer
 from ledger.tests.factories import make_account, make_transfer
 from users.models import User
 
 pytestmark = pytest.mark.django_db
 
-LEDGER_MODELS = {"account": Account, "category": Category, "operation": Operation, "transfer": Transfer}
+LEDGER_MODELS = {"account": Account, "category": Category, "operation": Operation, "transfer": Transfer, "recurringrule": RecurringRule}
 MODEL_PATHS = list(LEDGER_MODELS)
 
 
@@ -29,7 +29,19 @@ def ledger_rows(user: User, expense: Operation) -> dict[str, int]:
     savings_account = make_account(user, name="Копилка", kind="savings")
     transfer = make_transfer(expense.account, savings_account, "10.00")
 
-    return {"account": expense.account_id, "category": hobby.id, "operation": expense.id, "transfer": transfer.id}
+    rule = RecurringRule.objects.create(
+        user=user,
+        name="Аренда",
+        account=savings_account,
+        category=hobby,
+        amount=Decimal("100.00"),
+        frequency="monthly",
+        day=5,
+        start_date=date(2026, 11, 1),
+        next_date=date(2026, 12, 5),
+    )
+
+    return {"account": expense.account_id, "category": hobby.id, "operation": expense.id, "transfer": transfer.id, "recurringrule": rule.id}
 
 
 @pytest.mark.parametrize("model_path", MODEL_PATHS)
