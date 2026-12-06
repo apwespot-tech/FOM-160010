@@ -3,7 +3,8 @@ import Skeleton from "primevue/skeleton";
 
 import SkeletonText from "./SkeletonText.vue";
 
-// Пять строк подписей, как у типичного месяца: кольцо диаграммы выше списка, поэтому высота панели от них почти не зависит
+// Пять строк подписей, как у типичного месяца. Рядом с кольцом высота панели от их числа не зависит, а в одну колонку,
+// до 40rem, подписи стоят под кольцом, и месяц с восемью категориями выше заглушки на три строки
 const LEGEND_NAME_WIDTHS = ["7rem", "5rem", "8rem", "4.5rem", "6rem"];
 </script>
 
@@ -15,7 +16,7 @@ const LEGEND_NAME_WIDTHS = ["7rem", "5rem", "8rem", "4.5rem", "6rem"];
         </div>
 
         <div class="expense-chart-skeleton__legend">
-            <div v-for="nameWidth in LEGEND_NAME_WIDTHS" :key="nameWidth" class="expense-chart-skeleton__row">
+            <div v-for="(nameWidth, rowIndex) in LEGEND_NAME_WIDTHS" :key="rowIndex" class="expense-chart-skeleton__row">
                 <Skeleton size="0.75rem" border-radius="0.1875rem" />
                 <SkeletonText :width="nameWidth" />
                 <SkeletonText width="5rem" />
@@ -25,7 +26,7 @@ const LEGEND_NAME_WIDTHS = ["7rem", "5rem", "8rem", "4.5rem", "6rem"];
 </template>
 
 <style scoped>
-/* Сетка, размер кольца и строки подписей повторяют ExpenseChart: панель с заглушкой той же высоты на любой ширине */
+/* Сетка, размер кольца и строки подписей повторяют ExpenseChart, при правке диаграммы правится и заглушка */
 .expense-chart-skeleton {
     display: grid;
     grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr);

@@ -30,6 +30,7 @@ const props = defineProps<{
     rowsPerPage: number;
     sort: OperationSort;
     isLoading: boolean;
+    isRefreshing: boolean;
     accounts: Account[];
     categories: Category[];
     busyOperationIds: ReadonlySet<number>;
@@ -140,8 +141,10 @@ function readTransferRemovalLabel(operation: Operation): string {
 function changePage(event: DataTablePageEvent): void {
     emit("page", event.page + 1, event.rows);
 
-    if (table.value !== null) {
-        scrollToStartIfHidden(table.value.$el);
+    const tableElement: unknown = table.value?.$el;
+
+    if (tableElement instanceof HTMLElement) {
+        scrollToStartIfHidden(tableElement);
     }
 }
 
@@ -175,7 +178,7 @@ function requestTransferRemoval(operation: Operation): void {
         :first="firstRowIndex"
         :total-records="totalCount"
         :loading="isLoading"
-        :aria-busy="isLoading"
+        :aria-busy="isRefreshing"
         :sort-field="DATE_FIELD"
         :sort-order="sortOrder"
         :always-show-paginator="false"
@@ -304,6 +307,12 @@ function requestTransferRemoval(operation: Operation): void {
 .operations-table {
     min-width: 0;
     scroll-margin-top: 1rem;
+}
+
+/* Новые строки уже пришли, а затемнение ещё держится до конца минимального времени показа и потом гаснет с анимацией
+   PrimeVue: всё это время оно не мешает нажатиям */
+.operations-table[aria-busy="false"] :deep(.p-datatable-mask) {
+    pointer-events: none;
 }
 
 .operations-table :deep(.p-datatable-table-container) {

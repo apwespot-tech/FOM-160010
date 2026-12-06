@@ -18,24 +18,37 @@ const props = withDefaults(defineProps<TableSkeletonProps>(), { isCompact: false
 const rows = computed(() => Array.from({ length: props.rowCount }, (_, index) => ({ id: index })));
 const tableClasses = computed(() => ({ "table-skeleton--compact": props.isCompact }));
 
-function readHeaderClass(column: TableSkeletonColumn): Record<string, boolean> {
-    return {
-        "table-skeleton__wide": column.isWideOnly === true,
-        "table-skeleton__numeric-header": column.isNumeric === true,
-        "table-skeleton__narrow-hidden-title": column.isTitleHiddenOnNarrow === true,
-    };
+// Column PrimeVue объявляет классы ячеек строкой: объект Vue тоже применил бы, но с предупреждением о типе свойства
+function buildClassList(entries: Array<[string, boolean | undefined]>): string {
+    const enabledNames = entries.filter(([, isEnabled]) => isEnabled === true).map(([name]) => name);
+
+    return enabledNames.join(" ");
 }
 
-function readBodyClass(column: TableSkeletonColumn): Record<string, boolean> {
-    return {
-        "table-skeleton__wide": column.isWideOnly === true,
-        "table-skeleton__numeric": column.isNumeric === true,
-    };
+function readHeaderClass(column: TableSkeletonColumn): string {
+    return buildClassList([
+        ["table-skeleton__wide", column.isWideOnly],
+        ["table-skeleton__numeric-header", column.isNumeric],
+        ["table-skeleton__narrow-hidden-title", column.isTitleHiddenOnNarrow],
+    ]);
+}
+
+function readBodyClass(column: TableSkeletonColumn): string {
+    return buildClassList([
+        ["table-skeleton__wide", column.isWideOnly],
+        ["table-skeleton__numeric", column.isNumeric],
+    ]);
 }
 
 // Первая полоса стоит на месте основной строки ячейки, остальные на месте мелких строк под ней
 function readLineClass(lineIndex: number): Record<string, boolean> {
     return { "table-skeleton__detail": lineIndex > 0 };
+}
+
+function readNarrowLineClass(column: TableSkeletonColumn, lineIndex: number): Record<string, boolean> {
+    const isMainLine = lineIndex < (column.narrowMainLineCount ?? 0);
+
+    return { "table-skeleton__narrow": true, "table-skeleton__detail": !isMainLine };
 }
 
 function readNarrowLines(column: TableSkeletonColumn): string[] {
@@ -67,12 +80,14 @@ function listButtons(column: TableSkeletonColumn): number[] {
                     <SkeletonText
                         v-for="(lineWidth, lineIndex) in readNarrowLines(column)"
                         :key="lineIndex"
-                        class="table-skeleton__detail table-skeleton__narrow"
+                        :class="readNarrowLineClass(column, lineIndex)"
                         :width="lineWidth"
                     />
                 </div>
                 <div v-if="listButtons(column).length > 0" class="table-skeleton__buttons">
-                    <Skeleton v-for="buttonIndex in listButtons(column)" :key="buttonIndex" shape="circle" size="2rem" />
+                    <span v-for="buttonIndex in listButtons(column)" :key="buttonIndex" class="table-skeleton__button">
+                        <Skeleton size="1rem" border-radius="0.25rem" />
+                    </span>
                 </div>
                 <Skeleton v-if="column.hasSwitch" width="2.5rem" height="1.5rem" border-radius="999px" />
             </template>
@@ -128,6 +143,15 @@ function listButtons(column: TableSkeletonColumn): number[] {
     gap: 0.25rem;
 }
 
+/* Кнопки строк прозрачные, со значком 1rem: заглушка рисует только значок на месте кнопки, а не сплошной круг */
+.table-skeleton__button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+}
+
 /* Колонки сворачиваются до 56rem, как у настоящих таблиц, а поля ячеек и кнопки меняются только на телефоне */
 @media (max-width: 56rem) {
     .table-skeleton :deep(.table-skeleton__wide) {
@@ -163,19 +187,17 @@ function listButtons(column: TableSkeletonColumn): number[] {
         gap: 0;
     }
 
-    /* Кнопки строк на телефоне 2.75rem, как в настоящих таблицах. Skeleton задаёт размер в атрибуте style, поэтому
-       перебить его можно только с !important */
-    .table-skeleton__buttons :deep(.p-skeleton) {
-        width: 2.75rem !important;
-        height: 2.75rem !important;
+    .table-skeleton__button {
+        width: 2.75rem;
+        height: 2.75rem;
     }
 }
 
 /* Уже 360 px кнопки строк операций 2.25rem, у правил колонок меньше, и кнопки остаются 2.75rem */
 @media (max-width: 22.4375rem) {
-    .table-skeleton:not(.table-skeleton--compact) .table-skeleton__buttons :deep(.p-skeleton) {
-        width: 2.25rem !important;
-        height: 2.25rem !important;
+    .table-skeleton:not(.table-skeleton--compact) .table-skeleton__button {
+        width: 2.25rem;
+        height: 2.25rem;
     }
 }
 </style>

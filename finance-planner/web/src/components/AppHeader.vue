@@ -165,18 +165,19 @@ watch(
 
 <style scoped>
 .app-header {
-    position: relative;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-surface);
 }
 
-/* Полоса перехода лежит поверх нижней границы шапки и не сдвигает страницу. Бегущий отрезок не обещает долю загрузки,
+/* Полоса перехода прижата к верхнему краю окна и не сдвигает страницу. Шапка не закреплена, а переход часто начинается
+   со ссылки внизу длинной страницы: у шапки полосу не было бы видно. Бегущий отрезок не обещает долю загрузки,
    он только показывает, что переход идёт */
 .app-header__progress {
-    position: absolute;
+    position: fixed;
+    top: 0;
     right: 0;
-    bottom: -1px;
     left: 0;
+    z-index: 1000;
     height: 0.1875rem;
     overflow: hidden;
 }

@@ -360,6 +360,7 @@ function confirmTransferRemoval(operation: Operation): void {
                 :rows-per-page="pageSize"
                 :sort="sort"
                 :is-loading="isTableBusyVisible"
+                :is-refreshing="isTableBusy"
                 :accounts="accounts"
                 :categories="categories"
                 :busy-operation-ids="busyOperationIds"

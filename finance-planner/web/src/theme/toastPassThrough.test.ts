@@ -32,14 +32,15 @@ function readMessage(summary: string): Element | undefined {
 }
 
 describe("toastPassThrough", () => {
-    it("lets success and info notifications wait for a pause, while a failure still interrupts", async () => {
+    it("announces success and info through the polite region around them, while a failure still interrupts", async () => {
         mount(ToastProbe, { attachTo: document.body, global: { plugins: [PrimeVue, ToastService] } });
         await nextTick();
         await nextTick();
 
-        expect(readMessage("Счёт удалён")?.getAttribute("role")).toBe("status");
-        expect(readMessage("Счёт удалён")?.getAttribute("aria-live")).toBe("polite");
-        expect(readMessage("Переносить нечего")?.getAttribute("role")).toBe("status");
+        expect(document.body.querySelector(".p-toast")?.getAttribute("aria-live")).toBe("polite");
+        expect(readMessage("Счёт удалён")?.hasAttribute("role")).toBe(false);
+        expect(readMessage("Счёт удалён")?.hasAttribute("aria-live")).toBe(false);
+        expect(readMessage("Переносить нечего")?.hasAttribute("role")).toBe(false);
         expect(readMessage("Не получилось")?.getAttribute("role")).toBe("alert");
         expect(readMessage("Не получилось")?.getAttribute("aria-live")).toBe("assertive");
     });

@@ -6,6 +6,8 @@ import SkeletonText from "./SkeletonText.vue";
 
 const props = defineProps<{
     itemCount: number;
+    nameWidth: string;
+    valueWidth: string;
     hasNotes: boolean;
 }>();
 
@@ -14,44 +16,44 @@ const itemIndexes = computed(() => Array.from({ length: props.itemCount }, (_, i
 
 <template>
     <div class="summary-list-skeleton">
-        <div class="summary-list-skeleton__heading">
-            <SkeletonText class="summary-list-skeleton__title" width="7rem" />
-            <SkeletonText width="8rem" />
-        </div>
-
         <div v-for="index in itemIndexes" :key="index" class="summary-list-skeleton__item">
             <div class="summary-list-skeleton__line">
-                <SkeletonText width="40%" />
-                <SkeletonText width="30%" />
+                <SkeletonText :width="nameWidth" />
+                <SkeletonText :width="valueWidth" />
             </div>
             <Skeleton height="0.375rem" />
-            <SkeletonText v-if="hasNotes" class="summary-list-skeleton__note" width="55%" />
+            <div v-if="hasNotes" class="summary-list-skeleton__line summary-list-skeleton__note">
+                <SkeletonText width="9rem" />
+                <SkeletonText width="6.5rem" />
+            </div>
         </div>
     </div>
 </template>
 
 <style scoped>
-/* Заголовок, строки и полосы повторяют панели бюджетов и целей на сводке, у целей под полосой ещё строка срока */
+/* Строки и полосы повторяют списки бюджетов и целей на сводке, у целей под полосой ещё строка срока. Полосы шириной
+   с типичный текст и переносятся на узкой колонке так же, как суммы бюджета и срок цели */
 .summary-list-skeleton {
     display: grid;
     gap: 1rem;
-}
-
-.summary-list-skeleton__heading,
-.summary-list-skeleton__line {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-}
-
-.summary-list-skeleton__title,
-.summary-list-skeleton__note {
-    font-size: 0.875rem;
 }
 
 .summary-list-skeleton__item {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.375rem;
+}
+
+.summary-list-skeleton__line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+}
+
+.summary-list-skeleton__note {
+    justify-content: flex-start;
+    column-gap: 0.25rem;
+    font-size: 0.875rem;
 }
 </style>

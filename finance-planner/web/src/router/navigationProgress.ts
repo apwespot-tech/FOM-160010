@@ -1,6 +1,6 @@
 import { ref } from "vue";
 import type { Ref } from "vue";
-import type { Router } from "vue-router";
+import type { RouteLocationNormalized, Router } from "vue-router";
 
 export interface NavigationProgress {
     isPending: Ref<boolean>;
@@ -12,24 +12,38 @@ export interface NavigationProgress {
 export function trackNavigation(router: Router): NavigationProgress {
     const isPending = ref(false);
     const hasFailed = ref(false);
+    // Роутер передаёт охранникам, afterEach и onError один и тот же объект цели. Новый переход вытесняет прежний,
+    // и окончание прежнего с отменой не гасит индикатор, пока новый ещё грузится
+    let latestTarget: RouteLocationNormalized | null = null;
 
-    router.beforeEach(() => {
+    // Пометка о сбое ставится при ошибке загрузки, снимается удачным переходом, а при null остаётся прежней
+    function finish(target: RouteLocationNormalized, failedState: boolean | null): void {
+        if (target !== latestTarget) {
+            return;
+        }
+
+        latestTarget = null;
+        isPending.value = false;
+
+        if (failedState !== null) {
+            hasFailed.value = failedState;
+        }
+    }
+
+    router.beforeEach((to) => {
+        latestTarget = to;
         isPending.value = true;
     });
 
-    router.afterEach((_to, _from, failure) => {
-        isPending.value = false;
-
-        if (failure === undefined) {
-            hasFailed.value = false;
-        }
+    // Отказ без ошибки, например отменённый переход, сбоем загрузки не считается и прежнюю пометку о сбое не снимает
+    router.afterEach((to, _from, failure) => {
+        finish(to, failure === undefined ? false : null);
     });
 
     // Файл страницы не пришёл, например старая вкладка после обновления сборки получила 404: прежняя страница остаётся,
     // а приложение предлагает обновить страницу
-    router.onError(() => {
-        isPending.value = false;
-        hasFailed.value = true;
+    router.onError((_error, to) => {
+        finish(to, true);
     });
 
     return { isPending, hasFailed };

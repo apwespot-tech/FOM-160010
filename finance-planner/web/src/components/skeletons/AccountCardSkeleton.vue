@@ -8,10 +8,15 @@ import SkeletonText from "./SkeletonText.vue";
     <div class="account-card-skeleton">
         <div class="account-card-skeleton__header">
             <SkeletonText class="account-card-skeleton__name" width="55%" />
-            <Skeleton class="account-card-skeleton__kind" width="4.5rem" height="calc(1lh + 0.375rem)" border-radius="999px" />
+            <span class="account-card-skeleton__kind">
+                <Skeleton width="4.5rem" height="100%" border-radius="999px" />
+            </span>
         </div>
         <SkeletonText class="account-card-skeleton__balance" width="45%" />
-        <SkeletonText class="account-card-skeleton__meta" width="80%" />
+        <div class="account-card-skeleton__meta">
+            <span>Начальный остаток</span>
+            <SkeletonText width="5.5rem" />
+        </div>
         <div class="account-card-skeleton__actions">
             <Skeleton width="5.5rem" height="1.9375rem" />
             <Skeleton width="4.875rem" height="1.9375rem" />
@@ -20,7 +25,9 @@ import SkeletonText from "./SkeletonText.vue";
 </template>
 
 <style scoped>
-/* Отступы, кегли и интервалы повторяют AccountCard: карточка-заглушка той же высоты, что карточка рублёвого счёта */
+/* Отступы, кегли и интервалы повторяют AccountCard, при правке карточки правится и заглушка. Подпись «Начальный остаток»
+   настоящая: в узкой карточке она переносит сумму на вторую строку так же, как готовая. Строку с остатком в рублях
+   у счёта в валюте заглушка не рисует, такая карточка выше */
 .account-card-skeleton {
     display: flex;
     flex-direction: column;
@@ -43,8 +50,12 @@ import SkeletonText from "./SkeletonText.vue";
     font-size: 1.0625rem;
 }
 
+/* Метка типа счёта: строка кеглем 0.8125rem и поля по 0.1875rem сверху и снизу */
 .account-card-skeleton__kind {
+    display: flex;
     flex-shrink: 0;
+    height: calc(1.5em + 0.375rem);
+    height: calc(1lh + 0.375rem);
     font-size: 0.8125rem;
 }
 
@@ -54,6 +65,11 @@ import SkeletonText from "./SkeletonText.vue";
 }
 
 .account-card-skeleton__meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    color: var(--color-text-secondary);
     font-size: 0.875rem;
 }
 

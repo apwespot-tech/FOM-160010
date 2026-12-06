@@ -20,6 +20,9 @@ import { FOREIGN_BALANCE_NOTE, isForeignCurrency, RUBLE_CURRENCY } from "../util
 import { formatMoney } from "../utils/money";
 
 const SKELETON_CARD_COUNT = 3;
+// Подписи итоговой карточки и группы заглушка показывает настоящим текстом, как и готовая страница
+const TOTAL_BALANCE_LABEL = "Общий баланс";
+const ACTIVE_SECTION_TITLE = "Действующие";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const PAGE_HEADING_REF = "pageHeading";
@@ -148,13 +151,15 @@ function confirmRemoval(account: Account): void {
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка счетов…" />
 
         <div v-if="isSkeletonShown" class="accounts-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+            <!-- Строку о пересчёте валют заглушка держит, пока счета неизвестны: она есть у всех, кто ведёт счёт в валюте,
+                 и у демонстрационных данных -->
             <div class="total-card">
-                <SkeletonText class="total-card__label" width="7rem" />
+                <p class="total-card__label">{{ TOTAL_BALANCE_LABEL }}</p>
                 <SkeletonText class="total-card__amount" width="12rem" />
-                <SkeletonText class="total-card__hint" width="65%" />
+                <p class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
             </div>
             <div>
-                <SkeletonText class="section-title" width="6.5rem" />
+                <p class="section-title">{{ ACTIVE_SECTION_TITLE }}</p>
                 <div class="accounts-grid">
                     <AccountCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
                 </div>
@@ -184,15 +189,15 @@ function confirmRemoval(account: Account): void {
                 </div>
             </Message>
 
-            <section class="total-card" aria-label="Общий баланс">
-                <p class="total-card__label">Общий баланс</p>
+            <section class="total-card" :aria-label="TOTAL_BALANCE_LABEL">
+                <p class="total-card__label">{{ TOTAL_BALANCE_LABEL }}</p>
                 <p class="total-card__amount money">{{ totalBalanceText }}</p>
                 <p v-if="archivedAccounts.length > 0" class="total-card__hint">С учётом счетов в архиве</p>
                 <p v-if="hasForeignAccounts" class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
             </section>
 
             <section v-if="activeAccounts.length > 0" aria-labelledby="active-accounts-title">
-                <h2 id="active-accounts-title" class="section-title">Действующие</h2>
+                <h2 id="active-accounts-title" class="section-title">{{ ACTIVE_SECTION_TITLE }}</h2>
                 <div class="accounts-grid">
                     <AccountCard
                         v-for="account in activeAccounts"

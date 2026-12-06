@@ -10,9 +10,16 @@ import SkeletonText from "./SkeletonText.vue";
             <SkeletonText class="goal-card-skeleton__name" width="50%" />
             <SkeletonText width="3rem" />
         </div>
-        <SkeletonText class="goal-card-skeleton__amounts" width="60%" />
+        <div class="goal-card-skeleton__amounts">
+            <SkeletonText class="goal-card-skeleton__current" width="7rem" />
+            <span class="goal-card-skeleton__target">из</span>
+            <SkeletonText width="6rem" />
+        </div>
         <Skeleton height="0.5rem" />
-        <SkeletonText class="goal-card-skeleton__detail" width="65%" />
+        <div class="goal-card-skeleton__detail goal-card-skeleton__detail--inline">
+            <span>Осталось накопить</span>
+            <SkeletonText width="5.5rem" />
+        </div>
         <div class="goal-card-skeleton__detail">
             <SkeletonText />
             <SkeletonText width="45%" />
@@ -26,7 +33,9 @@ import SkeletonText from "./SkeletonText.vue";
 </template>
 
 <style scoped>
-/* Отступы, кегли и интервалы повторяют GoalCard у цели в работе: остаток, срок с суммой в месяц на две строки и счёт */
+/* Отступы, кегли и интервалы повторяют GoalCard у цели в работе, при правке карточки правится и заглушка. Подписи «из»
+   и «Осталось накопить» настоящие, а строка срока с суммой в месяц нарисована в две строки, как в колонке обычной
+   ширины. В широкой единственной колонке она помещается в одну строку */
 .goal-card-skeleton {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -50,11 +59,29 @@ import SkeletonText from "./SkeletonText.vue";
 }
 
 .goal-card-skeleton__amounts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.25rem;
+}
+
+.goal-card-skeleton__current {
     font-size: 1.375rem;
+}
+
+.goal-card-skeleton__target {
+    color: var(--color-text-secondary);
 }
 
 .goal-card-skeleton__detail {
     font-size: 0.9375rem;
+}
+
+.goal-card-skeleton__detail--inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.25rem;
 }
 
 .goal-card-skeleton__source {

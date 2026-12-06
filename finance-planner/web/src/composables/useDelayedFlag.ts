@@ -4,16 +4,16 @@ import type { Ref } from "vue";
 // Индикатор загрузки появляется, только если ответа нет дольше 400 мс: короткое мигание отвлекает сильнее ожидания
 export const LOADING_INDICATOR_DELAY_MS = 400;
 // Появившаяся заглушка держится не меньше 300 мс, иначе ответ на 450-й миллисекунде показал бы её на мгновение.
-// Кнопкам минимум не задаётся: PrimeVue держит кнопку со спиннером недоступной, а доступность должна вернуться сразу
+// Кнопкам минимум не задаётся: кнопка снова доступна сразу после ответа, и спиннер на ней сбивал бы с толку
 export const LOADING_INDICATOR_MIN_VISIBLE_MS = 300;
 
 export interface DelayedFlagOptions {
-    delayMs?: number;
-    minimumVisibleMs?: number;
+    readonly delayMs?: number;
+    readonly minimumVisibleMs?: number;
 }
 
 // Заглушки страниц, затемнение таблицы и полоса перехода между разделами не мигают и после появления
-export const STEADY_INDICATOR_OPTIONS: DelayedFlagOptions = { minimumVisibleMs: LOADING_INDICATOR_MIN_VISIBLE_MS };
+export const STEADY_INDICATOR_OPTIONS: DelayedFlagOptions = Object.freeze({ minimumVisibleMs: LOADING_INDICATOR_MIN_VISIBLE_MS });
 
 export function useDelayedFlag(source: Ref<boolean>, options: DelayedFlagOptions = {}): Ref<boolean> {
     const delayMs = options.delayMs ?? LOADING_INDICATOR_DELAY_MS;
@@ -31,7 +31,7 @@ export function useDelayedFlag(source: Ref<boolean>, options: DelayedFlagOptions
 
     function raise(): void {
         isRaised.value = true;
-        raisedAtMs = Date.now();
+        raisedAtMs = performance.now();
     }
 
     function lower(): void {
@@ -52,7 +52,7 @@ export function useDelayedFlag(source: Ref<boolean>, options: DelayedFlagOptions
                 return;
             }
 
-            const remainingVisibleMs = raisedAtMs + minimumVisibleMs - Date.now();
+            const remainingVisibleMs = raisedAtMs + minimumVisibleMs - performance.now();
 
             if (!isRaised.value || remainingVisibleMs <= 0) {
                 lower();

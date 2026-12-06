@@ -79,7 +79,7 @@ const todayDate = ref<Date | null>(null);
 
 const isSaving = computed(() => createMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Перевод…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount_out", { isRequired: true }));

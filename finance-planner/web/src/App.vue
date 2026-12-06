@@ -42,18 +42,24 @@ router
     <template v-if="isRouterReady">
         <AppHeader v-if="hasHeader" />
         <main class="app-content">
-            <PageLoadFailure v-if="hasNavigationFailed" class="app-content__notice" />
+            <!-- Прежняя страница на месте, не открылся только новый раздел: чаще всего вкладку открыли до выхода новой сборки -->
+            <PageLoadFailure
+                v-if="hasNavigationFailed"
+                class="app-content__notice"
+                title="Раздел не открылся"
+                text="Обновите страницу: возможно, вышла новая версия планера или пропала связь"
+            />
             <RouterView />
         </main>
     </template>
 
     <main v-else-if="hasStartFailed" class="app-content">
-        <PageLoadFailure />
+        <PageLoadFailure title="Страница не загрузилась" text="Проверьте подключение и обновите страницу" />
     </main>
 
     <main v-else class="app-content app-content--starting" aria-label="Загрузка">
         <div class="app-content__start">
-            <ProgressSpinner v-if="isStartIndicatorVisible" class="app-content__spinner" stroke-width="4" />
+            <ProgressSpinner v-if="isStartIndicatorVisible" class="app-content__spinner" stroke-width="4" aria-hidden="true" />
             <LoadingStatus class="app-content__caption" :is-active="isStartIndicatorVisible" text="Загрузка…" is-text-visible />
         </div>
     </main>

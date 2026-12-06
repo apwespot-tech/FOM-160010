@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import PrimeVue from "primevue/config";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TableSkeleton from "./TableSkeleton.vue";
 import type { TableSkeletonColumn } from "../../types/skeletons";
@@ -20,6 +20,10 @@ function mountTableSkeleton(rowCount: number) {
     });
 }
 
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe("TableSkeleton", () => {
     it("shows the column titles of the real table and the requested number of rows", () => {
         const wrapper = mountTableSkeleton(4);
@@ -27,6 +31,14 @@ describe("TableSkeleton", () => {
 
         expect(titles).toEqual(["Дата", "Категория", "Сумма", "Включено", ""]);
         expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+    });
+
+    it("passes cell classes as strings, the type Column declares, so Vue does not warn", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+        mountTableSkeleton(2);
+
+        expect(warn).not.toHaveBeenCalled();
     });
 
     it("marks the columns that the narrow layout hides or folds", () => {
@@ -41,12 +53,12 @@ describe("TableSkeleton", () => {
         expect(bodyCells[1]?.findAll(".table-skeleton__narrow")).toHaveLength(2);
     });
 
-    it("draws round button placeholders and a switch where the real row has them", () => {
+    it("draws icon placeholders on the places of row buttons and a switch where the real row has them", () => {
         const wrapper = mountTableSkeleton(3);
         const buttonGroups = wrapper.findAll(".table-skeleton__buttons");
 
         expect(buttonGroups).toHaveLength(3);
-        expect(buttonGroups[0]?.findAll(".p-skeleton")).toHaveLength(2);
+        expect(buttonGroups[0]?.findAll(".table-skeleton__button .p-skeleton")).toHaveLength(2);
         expect(wrapper.findAll("tbody td")[3]?.findAll(".p-skeleton")).toHaveLength(1);
     });
 });

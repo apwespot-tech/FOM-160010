@@ -14,7 +14,7 @@ const LABEL_WIDTHS = ["3.5rem", "3.75rem", "2.5rem", "5rem", "2rem"];
         </div>
 
         <div class="operation-filters-skeleton__fields">
-            <div v-for="labelWidth in LABEL_WIDTHS" :key="labelWidth" class="operation-filters-skeleton__field">
+            <div v-for="(labelWidth, fieldIndex) in LABEL_WIDTHS" :key="fieldIndex" class="operation-filters-skeleton__field">
                 <SkeletonText class="operation-filters-skeleton__label" :width="labelWidth" />
                 <Skeleton height="2.375rem" />
             </div>

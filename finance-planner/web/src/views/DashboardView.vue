@@ -36,8 +36,19 @@ const ACCOUNTS_ROUTE = { name: "accounts" };
 const OPERATIONS_ROUTE = { name: "operations" };
 const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
-// Заглушка повторяет типичный месяц: карточки доходов и расходов рядом с карточкой баланса, три бюджета и две цели
-const MONTH_FIGURE_SKELETON_COUNT = 2;
+// Подписи известны до ответа сервера: заглушка показывает их настоящим текстом, и они переносятся так же, как на готовой странице
+const BALANCE_LABEL = "Общий баланс";
+const BALANCE_HINT = "Все счета на сегодня, включая архив";
+const INCOME_LABEL = "Доходы за месяц";
+const EXPENSE_LABEL = "Расходы за месяц";
+const MONTH_FIGURE_LABELS = [INCOME_LABEL, EXPENSE_LABEL];
+const TRANSFERS_NOTE = "Доходы и расходы за месяц не включают переводы между своими счетами";
+const EXPENSES_TITLE = "Расходы по категориям";
+const BUDGETS_TITLE = "Бюджеты месяца";
+const BUDGETS_LINK_TEXT = "Все бюджеты месяца";
+const GOALS_TITLE = "Цели";
+const GOALS_LINK_TEXT = "Все цели";
+// Заглушка повторяет типичный месяц: три бюджета и две цели
 const BUDGET_SKELETON_COUNT = 3;
 const GOAL_SKELETON_COUNT = 2;
 
@@ -55,7 +66,9 @@ const period = computed<SummaryPeriod>(() => buildMonthPeriod(month.value));
 const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
 const isMonthLoaded = computed(() => data.value !== undefined);
 
-useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch());
+// Будущие месяцы сводки пусты, и вперёд их листают редко: заранее запрашиваются только прошедшие
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch(), currentMonth);
+
 // Ссылка на бюджеты открывает тот же месяц, что выбран на сводке
 const budgetsRoute = computed(() => ({ name: BUDGETS_ROUTE_NAME, query: { month: month.value } }));
 
@@ -82,19 +95,16 @@ const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
 const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
-// Строки о пересчёте валют в заглушке зависят от счетов, а счета могут прийти посреди загрузки. Решение принимается
-// в момент, когда заглушка становится видимой, иначе она выросла бы на глазах
-const hasForeignNoteInSkeleton = ref(false);
+// Строка о пересчёте валют зависит от счетов, а счета могут прийти посреди загрузки. Решение принимается, когда заглушка
+// становится видимой, иначе она выросла бы на глазах. Пока счета неизвестны, место под строку остаётся: она есть у всех,
+// кто ведёт счёт в валюте, и у демонстрационных данных
+const hasForeignNoteInSkeleton = ref(true);
 
-watch(
-    isLoadingVisible,
-    (isVisible) => {
-        if (isVisible) {
-            hasForeignNoteInSkeleton.value = hasForeignAccounts.value;
-        }
-    },
-    { immediate: true },
-);
+watch(isLoadingVisible, (isVisible) => {
+    if (isVisible) {
+        hasForeignNoteInSkeleton.value = accountsQuery.data.value === undefined || hasForeignAccounts.value;
+    }
+});
 
 // Сорвавшееся фоновое обновление не прячет уже загруженную сводку: она остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -167,33 +177,39 @@ function retryLoading(): void {
             <div class="summary-figures-block">
                 <div class="summary-figures">
                     <div class="summary-figure">
-                        <SkeletonText class="summary-figure__label" width="6.5rem" />
+                        <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
                         <SkeletonText class="summary-figure__value" width="10rem" />
-                        <SkeletonText class="summary-figure__hint" width="80%" />
-                        <div v-if="hasForeignNoteInSkeleton" class="summary-figure__hint">
-                            <SkeletonText />
-                            <SkeletonText width="60%" />
-                        </div>
+                        <p class="summary-figure__hint">{{ BALANCE_HINT }}</p>
+                        <p v-if="hasForeignNoteInSkeleton" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
                     </div>
-                    <div v-for="index in MONTH_FIGURE_SKELETON_COUNT" :key="index" class="summary-figure">
-                        <SkeletonText class="summary-figure__label" width="8rem" />
+                    <div v-for="label in MONTH_FIGURE_LABELS" :key="label" class="summary-figure">
+                        <p class="summary-figure__label">{{ label }}</p>
                         <SkeletonText class="summary-figure__value" width="9rem" />
                     </div>
                 </div>
-                <SkeletonText class="summary-figures-block__note" width="60%" />
+                <p class="summary-figures-block__note">{{ TRANSFERS_NOTE }}</p>
             </div>
 
             <div class="summary-panel">
-                <SkeletonText class="summary-panel__title" width="10rem" />
+                <p class="summary-panel__title">{{ EXPENSES_TITLE }}</p>
                 <ExpenseChartSkeleton />
             </div>
 
+            <!-- Ссылки появятся с данными, а пока их текст невидим и только держит место, чтобы заголовок переносился так же -->
             <div class="summary-columns">
                 <div class="summary-panel">
-                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" :has-notes="false" />
+                    <div class="summary-panel__heading">
+                        <p class="summary-panel__title">{{ BUDGETS_TITLE }}</p>
+                        <span class="summary-panel__link-placeholder">{{ BUDGETS_LINK_TEXT }}</span>
+                    </div>
+                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" name-width="6rem" value-width="10rem" :has-notes="false" />
                 </div>
                 <div class="summary-panel">
-                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" :has-notes="true" />
+                    <div class="summary-panel__heading">
+                        <p class="summary-panel__title">{{ GOALS_TITLE }}</p>
+                        <span class="summary-panel__link-placeholder">{{ GOALS_LINK_TEXT }}</span>
+                    </div>
+                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" name-width="8rem" value-width="2.5rem" :has-notes="true" />
                 </div>
             </div>
         </div>
@@ -220,22 +236,22 @@ function retryLoading(): void {
             <div class="summary-figures-block">
                 <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Общий баланс</p>
+                        <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
                         <p class="summary-figure__value money">{{ totalBalanceText }}</p>
-                        <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
+                        <p class="summary-figure__hint">{{ BALANCE_HINT }}</p>
                         <p v-if="hasForeignAccounts" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
                     </div>
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Доходы за месяц</p>
+                        <p class="summary-figure__label">{{ INCOME_LABEL }}</p>
                         <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
                     </div>
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Расходы за месяц</p>
+                        <p class="summary-figure__label">{{ EXPENSE_LABEL }}</p>
                         <p class="summary-figure__value money">{{ expenseText }}</p>
                     </div>
                 </section>
 
-                <p class="summary-figures-block__note">Доходы и расходы за месяц не включают переводы между своими счетами</p>
+                <p class="summary-figures-block__note">{{ TRANSFERS_NOTE }}</p>
                 <p v-if="exchangeDifference" class="summary-figures-block__note">
                     Курсовая разница за месяц: {{ exchangeDifference.label }} <span class="money">{{ exchangeDifference.amountText }}</span>,
                     в доходы и расходы не входит
@@ -243,7 +259,7 @@ function retryLoading(): void {
             </div>
 
             <section class="summary-panel" aria-labelledby="summary-expenses-title">
-                <h2 id="summary-expenses-title" class="summary-panel__title">Расходы по категориям</h2>
+                <h2 id="summary-expenses-title" class="summary-panel__title">{{ EXPENSES_TITLE }}</h2>
                 <ExpenseChart v-if="expenseSlices.length > 0" :slices="expenseSlices" />
                 <p v-else class="summary-panel__empty">
                     Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Перейти к операциям</RouterLink>
@@ -253,8 +269,8 @@ function retryLoading(): void {
             <div class="summary-columns">
                 <section class="summary-panel" aria-labelledby="summary-budgets-title">
                     <div class="summary-panel__heading">
-                        <h2 id="summary-budgets-title" class="summary-panel__title">Бюджеты месяца</h2>
-                        <RouterLink :to="budgetsRoute">Все бюджеты месяца</RouterLink>
+                        <h2 id="summary-budgets-title" class="summary-panel__title">{{ BUDGETS_TITLE }}</h2>
+                        <RouterLink :to="budgetsRoute">{{ BUDGETS_LINK_TEXT }}</RouterLink>
                     </div>
 
                     <ul v-if="budgets.length > 0" class="summary-list">
@@ -287,8 +303,8 @@ function retryLoading(): void {
 
                 <section class="summary-panel" aria-labelledby="summary-goals-title">
                     <div class="summary-panel__heading">
-                        <h2 id="summary-goals-title" class="summary-panel__title">Цели</h2>
-                        <RouterLink :to="GOALS_ROUTE">Все цели</RouterLink>
+                        <h2 id="summary-goals-title" class="summary-panel__title">{{ GOALS_TITLE }}</h2>
+                        <RouterLink :to="GOALS_ROUTE">{{ GOALS_LINK_TEXT }}</RouterLink>
                     </div>
 
                     <ul v-if="goals.length > 0" class="summary-list">
@@ -393,6 +409,11 @@ function retryLoading(): void {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
     gap: 1rem;
+}
+
+/* Текст ссылки в заглушке невидим: он держит ширину будущей ссылки, а нажать на него нельзя */
+.summary-panel__link-placeholder {
+    visibility: hidden;
 }
 
 .summary-panel__heading {

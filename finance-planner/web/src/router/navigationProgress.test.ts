@@ -16,12 +16,13 @@ function createDeferredPage() {
     return { pagePromise, resolvePage: () => resolvePage(PlainPage) };
 }
 
-function createTrackedRouter(slowPage: Promise<typeof PlainPage>) {
+function createTrackedRouter(slowPage: Promise<typeof PlainPage>, otherSlowPage: Promise<typeof PlainPage> = slowPage) {
     const router = createRouter({
         history: createMemoryHistory(),
         routes: [
             { path: "/", component: PlainPage },
             { path: "/slow", component: () => slowPage },
+            { path: "/other", component: () => otherSlowPage },
             { path: "/broken", component: () => Promise.reject(new TypeError("Failed to fetch dynamically imported module")) },
         ],
     });
@@ -48,6 +49,27 @@ describe("trackNavigation", () => {
 
         expect(progress.isPending.value).toBe(false);
         expect(router.currentRoute.value.path).toBe("/slow");
+    });
+
+    it("stays busy while a newer transition still waits for its page file", async () => {
+        const firstPage = createDeferredPage();
+        const secondPage = createDeferredPage();
+        const { router, progress } = createTrackedRouter(firstPage.pagePromise, secondPage.pagePromise);
+
+        await router.push("/");
+        const firstNavigation = router.push("/slow");
+        await flushPromises();
+        const secondNavigation = router.push("/other");
+        await flushPromises();
+
+        firstPage.resolvePage();
+        await firstNavigation;
+        expect(progress.isPending.value).toBe(true);
+
+        secondPage.resolvePage();
+        await secondNavigation;
+        expect(progress.isPending.value).toBe(false);
+        expect(router.currentRoute.value.path).toBe("/other");
     });
 
     it("keeps the previous page and reports a page file that did not load", async () => {
