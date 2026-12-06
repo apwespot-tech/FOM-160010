@@ -58,6 +58,7 @@ function requestClear(event: MouseEvent): void {
     box-shadow: var(--focus-ring);
 }
 
+/* Значок мельче остальных, поэтому линия 1.75 в сетке 16 даёт те же 1.5 px, что у значков размером 1rem */
 .filter-clear__icon {
     width: 0.875rem;
     height: 0.875rem;

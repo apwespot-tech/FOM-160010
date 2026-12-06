@@ -91,7 +91,7 @@ function focusField(): void {
 .form-field__error-icon path {
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.75;
+    stroke-width: 1.5;
     stroke-linecap: round;
 }
 </style>
