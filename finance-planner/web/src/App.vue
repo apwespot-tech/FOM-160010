@@ -10,6 +10,7 @@ import LoadingStatus from "./components/LoadingStatus.vue";
 import PageLoadFailure from "./components/PageLoadFailure.vue";
 import { useDelayedFlag } from "./composables/useDelayedFlag";
 import { navigationProgress } from "./router";
+import { toastPassThrough } from "./theme/toastPassThrough";
 
 // До 40rem, как и вся вёрстка, уведомление занимает ширину окна: фиксированные 25rem PrimeVue уходили бы за левый край
 const TOAST_BREAKPOINTS = { "40rem": { width: "calc(100vw - 2rem)", right: "1rem", left: "1rem" } };
@@ -35,7 +36,7 @@ router
 </script>
 
 <template>
-    <Toast position="top-right" :breakpoints="TOAST_BREAKPOINTS" />
+    <Toast position="top-right" :breakpoints="TOAST_BREAKPOINTS" :pt="toastPassThrough" />
     <ConfirmDialog />
 
     <template v-if="isRouterReady">
