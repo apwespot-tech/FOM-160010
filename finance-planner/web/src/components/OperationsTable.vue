@@ -3,12 +3,14 @@ import Button from "primevue/button";
 import Column from "primevue/column";
 import DataTable from "primevue/datatable";
 import type { DataTablePageEvent, DataTableSortEvent } from "primevue/datatable";
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
+import type { ComponentPublicInstance } from "vue";
 
 import type { Account, Category, Operation, OperationKind, OperationSort } from "../types/ledger";
 import { RUBLE_CURRENCY } from "../utils/currencies";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
 import { describeCurrency, groupThousands, NON_BREAKING_SPACE } from "../utils/money";
+import { scrollToStartIfHidden } from "../utils/scrolling";
 
 const DATE_FIELD = "date";
 const ASCENDING_ORDER = 1;
@@ -41,6 +43,8 @@ const emit = defineEmits<{
     remove: [operation: Operation];
     removeTransfer: [operation: Operation];
 }>();
+
+const table = useTemplateRef<ComponentPublicInstance>("table");
 
 const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
 const categoriesById = computed(() => new Map(props.categories.map((category) => [category.id, category])));
@@ -132,8 +136,13 @@ function readTransferRemovalLabel(operation: Operation): string {
     return `Удалить перевод целиком: ${direction} от ${operation.date} на ${readAmountText(operation)}, счёт ${readAccountName(operation)}`;
 }
 
+// Переключатель страниц стоит под таблицей: без прокрутки после «Следующая страница» на экране остался бы конец новой страницы
 function changePage(event: DataTablePageEvent): void {
     emit("page", event.page + 1, event.rows);
+
+    if (table.value !== null) {
+        scrollToStartIfHidden(table.value.$el);
+    }
 }
 
 function changeSort(event: DataTableSortEvent): void {
@@ -155,6 +164,7 @@ function requestTransferRemoval(operation: Operation): void {
 
 <template>
     <DataTable
+        ref="table"
         class="operations-table"
         :value="operations"
         data-key="id"
@@ -293,6 +303,7 @@ function requestTransferRemoval(operation: Operation): void {
 /* Без min-width: 0 таблица растянула бы сетку страницы шире экрана, а широкие строки прокручиваются внутри таблицы */
 .operations-table {
     min-width: 0;
+    scroll-margin-top: 1rem;
 }
 
 .operations-table :deep(.p-datatable-table-container) {
