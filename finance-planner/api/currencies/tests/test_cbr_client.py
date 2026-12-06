@@ -1,7 +1,6 @@
 from datetime import date
 from decimal import Decimal
 from email.message import Message
-from pathlib import Path
 from unittest import mock
 from urllib.error import URLError
 
@@ -9,13 +8,10 @@ import pytest
 
 from currencies import cbr_client
 from currencies.cbr_client import RateFormatError, RateSourceError
+from currencies.tests.factories import FIXTURES, FRIDAY_RESPONSE, SATURDAY_RESPONSE, USD_HISTORY_RESPONSE
 
-FIXTURES = Path(__file__).parent / "fixtures"
-FRIDAY_RESPONSE = "daily_2026-12-04.xml"
-SATURDAY_RESPONSE = "daily_2026-12-05.xml"
-USD_HISTORY_RESPONSE = "history_usd_2026-09-01_2026-12-06.xml"
 USD_ID = "R01235"
-XML_HEAD = '<?xml version="1.0" encoding="windows-1251"?>'
+XML_HEAD = "<?xml version=\"1.0\" encoding=\"windows-1251\"?>"
 
 
 def read_fixture(name: str) -> bytes:
@@ -23,13 +19,13 @@ def read_fixture(name: str) -> bytes:
 
 
 def build_daily_response(currency_elements: str, rates_date: str = "05.12.2026") -> bytes:
-    text = f'{XML_HEAD}<ValCurs Date="{rates_date}" name="Foreign Currency Market">{currency_elements}</ValCurs>'
+    text = f"{XML_HEAD}<ValCurs Date=\"{rates_date}\" name=\"Foreign Currency Market\">{currency_elements}</ValCurs>"
 
     return text.encode("windows-1251")
 
 
 def build_currency_element(code: str = "USD", nominal: str = "1", value: str = "83,3782", currency_id: str = USD_ID) -> str:
-    return f'<Valute ID="{currency_id}"><CharCode>{code}</CharCode><Nominal>{nominal}</Nominal><Value>{value}</Value></Valute>'
+    return f"<Valute ID=\"{currency_id}\"><CharCode>{code}</CharCode><Nominal>{nominal}</Nominal><Value>{value}</Value></Valute>"
 
 
 def find_rate(rates: list[cbr_client.ParsedRate], currency: str) -> cbr_client.ParsedRate:
@@ -74,43 +70,35 @@ def test_history_of_another_currency_is_rejected() -> None:
         cbr_client.parse_rate_history(read_fixture(USD_HISTORY_RESPONSE), "EUR", "R01239")
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        b"<html>Service unavailable</html>",
-        build_daily_response(build_currency_element()).replace(b"windows-1251", b"utf-8"),
-        XML_HEAD.encode("ascii") + b"<ValCurs Date=",
-        build_daily_response(build_currency_element()).replace(b"ValCurs", b"Rates"),
-        build_daily_response(""),
-        build_daily_response(build_currency_element(), rates_date="2026-12-05"),
-        build_daily_response(build_currency_element(), rates_date="31.02.2026"),
-        build_daily_response(build_currency_element(value="83.3782")),
-        build_daily_response(build_currency_element(value="83,37")),
-        build_daily_response(build_currency_element(value="0,0000")),
-        build_daily_response(build_currency_element(nominal="0")),
-        build_daily_response(build_currency_element(code="usd")),
-        build_daily_response(build_currency_element(currency_id="")),
-        build_daily_response(build_currency_element() + build_currency_element()),
-        build_daily_response("<Valute ID=\"R01235\"><Nominal>1</Nominal><Value>83,3782</Value></Valute>"),
-    ],
-    ids=[
-        "not-xml-declaration",
-        "other-encoding",
-        "broken-xml",
-        "other-root",
-        "no-rates",
-        "iso-date",
-        "missing-day",
-        "decimal-point",
-        "two-decimals",
-        "zero-rate",
-        "zero-nominal",
-        "lowercase-code",
-        "empty-id",
-        "repeated-currency",
-        "missing-code",
-    ],
-)
+USD_ELEMENT = build_currency_element()
+VALID_DAILY_RESPONSE = build_daily_response(USD_ELEMENT)
+# Внутренняя сущность разбор не ломает, поэтому отказ даёт именно проверка объявления DTD
+DTD_DAILY_RESPONSE = VALID_DAILY_RESPONSE.replace(b"?><ValCurs", b"?><!DOCTYPE ValCurs [<!ENTITY rate \"83,3782\">]><ValCurs")
+
+UNEXPECTED_DAILY_RESPONSES = {
+    "not-xml-declaration": b"<html>Service unavailable</html>",
+    "other-encoding": VALID_DAILY_RESPONSE.replace(b"windows-1251", b"utf-8"),
+    "broken-xml": XML_HEAD.encode("ascii") + b"<ValCurs Date=",
+    "other-root": VALID_DAILY_RESPONSE.replace(b"ValCurs", b"Rates"),
+    "dtd-declaration": DTD_DAILY_RESPONSE,
+    "no-rates": build_daily_response(""),
+    "iso-date": build_daily_response(USD_ELEMENT, rates_date="2026-12-05"),
+    "missing-day": build_daily_response(USD_ELEMENT, rates_date="31.02.2026"),
+    "decimal-point": build_daily_response(build_currency_element(value="83.3782")),
+    "two-decimals": build_daily_response(build_currency_element(value="83,37")),
+    "zero-rate": build_daily_response(build_currency_element(value="0,0000")),
+    "zero-nominal": build_daily_response(build_currency_element(nominal="0")),
+    "lowercase-code": build_daily_response(build_currency_element(code="usd")),
+    "empty-id": build_daily_response(build_currency_element(currency_id="")),
+    "repeated-currency": build_daily_response(USD_ELEMENT + USD_ELEMENT),
+    "missing-code": build_daily_response("<Valute ID=\"R01235\"><Nominal>1</Nominal><Value>83,3782</Value></Valute>"),
+}
+
+UNEXPECTED_RESPONSE_IDS = list(UNEXPECTED_DAILY_RESPONSES)
+UNEXPECTED_RESPONSE_CONTENTS = list(UNEXPECTED_DAILY_RESPONSES.values())
+
+
+@pytest.mark.parametrize("content", UNEXPECTED_RESPONSE_CONTENTS, ids=UNEXPECTED_RESPONSE_IDS)
 def test_unexpected_daily_response_is_rejected(content: bytes) -> None:
     with pytest.raises(RateFormatError):
         cbr_client.parse_daily_rates(content)
@@ -151,6 +139,7 @@ def test_daily_request_asks_for_the_date_in_bank_format() -> None:
     request = urlopen.call_args.args[0]
 
     assert request.full_url == "https://www.cbr.ru/scripts/XML_daily.asp?date_req=04/12/2026"
+    assert request.get_header("User-agent") == cbr_client.USER_AGENT
     assert urlopen.call_args.kwargs == {"timeout": cbr_client.TIMEOUT_SECONDS}
     assert daily_rates.date == date(2026, 12, 4)
 

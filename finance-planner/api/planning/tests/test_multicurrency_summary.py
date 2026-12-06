@@ -104,3 +104,23 @@ def test_budget_counts_foreign_expenses_in_roubles(
     assert budget["spent_amount"] == "2000.35"
     assert budget["remaining_amount"] == "-500.35"
     assert budget["is_exceeded"] is True
+
+
+def test_half_kopeck_rounds_away_from_zero_everywhere(send_json: JsonSender, user: User, groceries: Category) -> None:
+    # 0.10 доллара по 0.0500 дают ровно половину копейки. PostgreSQL в сводке и бюджете и Python в списке операций округляют
+    # её одинаково, от нуля, поэтому все суммы сходятся, а отрицательный остаток даёт минус копейку
+    tiny_rate = make_rate("USD", NOVEMBER_15, "0.0500")
+    cents_account = Account.objects.create(user=user, name="Центы", kind="cash", currency="USD")
+    make_dollar_operation(cents_account, groceries, "0.10", tiny_rate)
+    Budget.objects.create(user=user, category=groceries, month=date(2026, 11, 1), limit_amount=Decimal("1.00"))
+    summary = send_json("GET", SUMMARY_URL).json()
+    operation = send_json("GET", "/api/operations").json()["items"][0]
+    budget = send_json("GET", BUDGETS_URL).json()["items"][0]
+    account = send_json("GET", "/api/accounts").json()["items"][0]
+
+    assert operation["amount_rub"] == "0.01"
+    assert summary["expense_total"] == "0.01"
+    assert summary["expenses_by_category"] == [{"category_id": groceries.id, "amount": "0.01"}]
+    assert budget["spent_amount"] == "0.01"
+    assert account["balance"] == "-0.10"
+    assert account["balance_rub"] == "-0.01"

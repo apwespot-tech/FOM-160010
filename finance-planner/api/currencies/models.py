@@ -14,7 +14,8 @@ CENT = Decimal("0.01")
 
 class ExchangeRateQuerySet(models.QuerySet):
     def latest_by_currency(self, on_date: date | None = None) -> ExchangeRateQuerySet:
-        # По одному курсу на валюту: последний с датой не позже заданной. DISTINCT ON идёт по индексу уникальности «валюта и дата»
+        # По одному курсу на валюту: последний с датой не позже заданной. DISTINCT ON оставляет у каждой валюты первую строку
+        # после сортировки по дате от поздней к ранней
         rates = self
 
         if on_date is not None:
@@ -53,3 +54,16 @@ class ExchangeRate(models.Model):
         rub_amount = amount * self.value / self.nominal
 
         return rub_amount.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+class DailyRatesCheck(models.Model):
+    # Отметка о закрытом дне: курсы на него пришли или он в Москве наступил без своих курсов. Ежедневная загрузка начинает
+    # со дня после последней отметки, а команда истории и демонстрационные данные отметок не ставят
+    date = models.DateField("дата", unique=True)
+
+    class Meta:
+        verbose_name = "проверенный день курсов"
+        verbose_name_plural = "проверенные дни курсов"
+
+    def __str__(self) -> str:
+        return self.date.isoformat()

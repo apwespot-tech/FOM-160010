@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildUrl, collectFieldErrors, describeError, requestJson, setUnauthenticatedHandler } from "./apiClient";
+import {
+    ApiError,
+    buildUrl,
+    collectFieldErrors,
+    describeError,
+    describeWait,
+    LOST_RESPONSE_DIALOG_HINT,
+    mergeSignals,
+    requestJson,
+    setUnauthenticatedHandler,
+} from "./apiClient";
 import { CSRF_COOKIE_NAME } from "./csrf";
 import { NON_BREAKING_SPACE } from "../utils/money";
 
@@ -10,6 +20,13 @@ function createJsonResponse(status: number, body: unknown): Response {
 
 function readHeader(init: RequestInit | undefined, name: string): string | null {
     return new Headers(init?.headers).get(name);
+}
+
+// Ответ, у которого заголовки пришли, а чтение тела оборвалось
+function createBrokenBodyResponse(bodyError: Error): Response {
+    const headers = new Headers({ "Content-Type": "application/json", "X-Request-ID": "5c1d" });
+
+    return { ok: true, status: 201, headers, json: () => Promise.reject(bodyError) } as unknown as Response;
 }
 
 afterEach(() => {
@@ -195,7 +212,7 @@ describe("requestJson", () => {
 
         const request = requestJson("/api/operations", { method: "POST", body: { amount: "100.00" } });
         const timeoutPart = `Сервер не ответил за 15${NON_BREAKING_SPACE}секунд`;
-        const expectedMessage = `${timeoutPart}, но изменение могло сохраниться. Прежде чем повторить, проверьте список на странице`;
+        const expectedMessage = `${timeoutPart}, но изменение могло сохраниться. Прежде чем повторить, проверьте список`;
 
         await expect(request).rejects.toMatchObject({ code: "timeout", isOutcomeUnknown: true, message: expectedMessage });
     });
@@ -207,6 +224,78 @@ describe("requestJson", () => {
         const request = requestJson("/api/transfers", { method: "POST", body: { amount_out: "100.00" } });
 
         await expect(request).rejects.toMatchObject({ code: "network_failed", isOutcomeUnknown: true });
+    });
+
+    it("treats a lost response to a login as an ordinary failure", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+        const request = requestJson("/api/auth/login", { method: "POST", body: {}, isSafeToRepeat: true });
+        const expectedMessage = "Нет связи с сервером. Проверьте подключение и повторите попытку";
+
+        await expect(request).rejects.toMatchObject({ code: "network_failed", isOutcomeUnknown: false, message: expectedMessage });
+    });
+
+    it("warns that a change may be saved when its body breaks after the headers", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createBrokenBodyResponse(new TypeError("network error"))));
+
+        const request = requestJson("/api/operations", { method: "POST", body: { amount: "100.00" } });
+
+        await expect(request).rejects.toMatchObject({ code: "network_failed", isOutcomeUnknown: true });
+    });
+
+    it("warns that a change may be saved when a successful answer cannot be read", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        const brokenJson = new Response("{\"id\": ", { status: 201, headers: { "Content-Type": "application/json" } });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(brokenJson));
+
+        const request = requestJson("/api/operations", { method: "POST", body: { amount: "100.00" } });
+
+        await expect(request).rejects.toMatchObject({ status: 201, code: "unexpected_response", isOutcomeUnknown: true });
+    });
+
+    it("warns that a change may be saved when the proxy answers instead of the server", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        const proxyFailure = () => new Response("Internal Server Error", { status: 500, headers: { "Content-Type": "text/plain" } });
+        vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => proxyFailure()));
+
+        const changeRequest = requestJson("/api/transfers", { method: "POST", body: { amount_out: "100.00" } });
+        const listRequest = requestJson("/api/transfers");
+
+        await expect(changeRequest).rejects.toMatchObject({ status: 500, isOutcomeUnknown: true });
+        await expect(listRequest).rejects.toMatchObject({ status: 500, isOutcomeUnknown: false });
+    });
+
+    it("says when to try again after too many attempts", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        const body = JSON.stringify({ code: "too_many_requests", detail: "Слишком много запросов. Повторите позже" });
+        const headers = { "Content-Type": "application/json", "Retry-After": "42", "X-Request-ID": "9a7f" };
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 429, headers })));
+
+        const request = requestJson("/api/auth/login", { method: "POST", body: {}, isSafeToRepeat: true });
+        const expectedMessage = `Слишком много попыток. Повторите через 42${NON_BREAKING_SPACE}с`;
+
+        await expect(request).rejects.toMatchObject({ status: 429, code: "too_many_requests", message: expectedMessage });
+    });
+
+    it("keeps the request number when the CSRF token cannot be issued", async () => {
+        const headers = { "Content-Type": "application/json", "X-Request-ID": "77aa" };
+        const failure = new Response(JSON.stringify({ code: "internal_error", detail: "Сбой" }), { status: 500, headers });
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(failure));
+
+        const request = requestJson("/api/accounts", { method: "POST", body: {} });
+
+        await expect(request).rejects.toMatchObject({ status: 500, requestId: "77aa" });
+    });
+
+    it("passes a cancellation during the body read through unchanged", async () => {
+        const controller = new AbortController();
+        const abortError = new DOMException("The operation was aborted", "AbortError");
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createBrokenBodyResponse(abortError)));
+        controller.abort();
+
+        await expect(requestJson("/api/operations", { signal: controller.signal })).rejects.toBe(abortError);
     });
 
     it("passes a cancellation from the caller through unchanged", async () => {
@@ -239,7 +328,45 @@ describe("describeError", () => {
         expect(describeError(error)).toBe("Объект не найден");
     });
 
+    it("asks to close the form before checking the list", () => {
+        const error = new ApiError(null, "network_failed", "Связь с сервером прервалась", {
+            isOutcomeUnknown: true,
+            lostResponseStart: "Связь с сервером прервалась",
+        });
+
+        const expectedHint = "но изменение могло сохраниться. Закройте окно и проверьте список, прежде чем повторить";
+
+        expect(describeError(error, LOST_RESPONSE_DIALOG_HINT)).toBe(`Связь с сервером прервалась, ${expectedHint}`);
+    });
+
     it("describes an unknown error as an unexpected answer", () => {
         expect(describeError(new Error("Сбой"))).toBe("Сервер ответил неожиданно. Повторите попытку позже");
+    });
+});
+
+describe("describeWait", () => {
+    it("counts seconds under a minute and whole minutes above it", () => {
+        expect(describeWait(59)).toBe(`59${NON_BREAKING_SPACE}с`);
+        expect(describeWait(60)).toBe(`1${NON_BREAKING_SPACE}мин`);
+        expect(describeWait(3599)).toBe(`60${NON_BREAKING_SPACE}мин`);
+    });
+});
+
+describe("mergeSignals", () => {
+    it("aborts the merged signal with the reason of the first aborted one", () => {
+        const timeoutController = new AbortController();
+        const callerController = new AbortController();
+        const mergedSignal = mergeSignals([timeoutController.signal, callerController.signal]);
+
+        callerController.abort("фильтры сменились");
+
+        expect(mergedSignal.aborted).toBe(true);
+        expect(mergedSignal.reason).toBe("фильтры сменились");
+    });
+
+    it("starts aborted when one of the signals already is", () => {
+        const mergedSignal = mergeSignals([AbortSignal.abort("уже отменён"), new AbortController().signal]);
+
+        expect(mergedSignal.aborted).toBe(true);
     });
 });

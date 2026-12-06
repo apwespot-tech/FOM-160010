@@ -10,7 +10,7 @@ import FormField from "../components/FormField.vue";
 import PasswordField from "../components/PasswordField.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_REGISTRATION_HINT } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import { checkNewPassword, checkNewUsername, checkPasswordConfirmation, PASSWORD_MIN_LENGTH } from "../utils/formChecks";
 import { NON_BREAKING_SPACE } from "../utils/money";
@@ -60,7 +60,7 @@ function showSubmitError(error: unknown): void {
         return;
     }
 
-    formError.value = describeError(error);
+    formError.value = describeError(error, LOST_RESPONSE_REGISTRATION_HINT);
 }
 
 async function submit(): Promise<void> {

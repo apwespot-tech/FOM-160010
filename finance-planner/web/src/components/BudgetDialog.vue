@@ -11,7 +11,7 @@ import { useBudgetMutations } from "../composables/useBudgets";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Category } from "../types/ledger";
 import type { Budget } from "../types/planning";
 import { buildCloseButtonProps } from "../utils/dialogs";
@@ -138,7 +138,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 

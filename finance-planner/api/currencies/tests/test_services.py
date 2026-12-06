@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, UTC
 from decimal import Decimal
 from unittest import mock
 
@@ -6,8 +6,9 @@ import pytest
 
 from currencies import services
 from currencies.cbr_client import DailyRates, ParsedRate, RateFormatError, RateSourceError
-from currencies.models import ExchangeRate
+from currencies.models import DailyRatesCheck, ExchangeRate
 from currencies.tests.factories import (
+    answer_like_the_bank,
     FRIDAY,
     FRIDAY_RESPONSE,
     make_rate,
@@ -21,18 +22,28 @@ from currencies.tests.factories import (
 pytestmark = pytest.mark.django_db
 
 THURSDAY = date(2026, 12, 3)
+MONDAY = date(2026, 12, 7)
+# 16:00 в Москве: банк уже установил курсы на субботу. Самое позднее «сегодня» среди поясов уже суббота
+FRIDAY_AFTERNOON = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
+# 15:00 в Москве: воскресенье наступило везде, а самое позднее «сегодня» уже понедельник
+SUNDAY_AFTERNOON = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
 
-def answer_like_the_bank(on_date: date) -> DailyRates:
-    # Так отвечает Банк России: на пятницу пятничные курсы, на субботу и любой следующий день последние, субботние
-    if on_date <= FRIDAY:
-        return read_daily_fixture(FRIDAY_RESPONSE)
-
-    return read_daily_fixture(SATURDAY_RESPONSE)
+def answer_before_saturday_rates(on_date: date) -> DailyRates:
+    # Так банк отвечает в пятницу до того, как установил курсы на субботу: на любой день последние, пятничные
+    return read_daily_fixture(FRIDAY_RESPONSE)
 
 
 def count_rates(rate_date: date) -> int:
     return ExchangeRate.objects.filter(date=rate_date).count()
+
+
+def mark_checked(*checked_dates: date) -> None:
+    DailyRatesCheck.objects.bulk_create([DailyRatesCheck(date=checked_date) for checked_date in checked_dates])
+
+
+def read_checked_dates() -> list[date]:
+    return list(DailyRatesCheck.objects.order_by("date").values_list("date", flat=True))
 
 
 def test_new_rates_are_saved_and_repeats_are_skipped() -> None:
@@ -56,38 +67,81 @@ def test_saved_rate_is_never_overwritten() -> None:
     assert ExchangeRate.objects.get(currency="USD", date=SATURDAY).value == Decimal("80.0000")
 
 
-def test_empty_database_gets_only_todays_rates() -> None:
+def test_empty_database_starts_from_the_earliest_today() -> None:
     with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
-        saved_count = services.load_missing_rates(today=SUNDAY)
+        saved_count = services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
-    assert fetch.call_args_list == [mock.call(SUNDAY)]
+    # Воскресенье в Москве уже наступило, и своих курсов у него не будет. Понедельник ещё впереди, он проверится снова
+    assert fetch.call_args_list == [mock.call(SUNDAY), mock.call(MONDAY)]
     assert saved_count == 54
     assert count_rates(SATURDAY) == 54
+    assert read_checked_dates() == [SUNDAY]
 
 
-def test_missing_days_are_loaded_up_to_today() -> None:
-    make_rate("USD", THURSDAY, "82.5000")
+def test_missing_days_are_loaded_up_to_the_latest_today() -> None:
+    mark_checked(THURSDAY)
 
     with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
-        saved_count = services.load_missing_rates(today=SUNDAY)
+        saved_count = services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
-    assert fetch.call_args_list == [mock.call(FRIDAY), mock.call(SATURDAY), mock.call(SUNDAY)]
+    assert fetch.call_args_list == [mock.call(FRIDAY), mock.call(SATURDAY), mock.call(SUNDAY), mock.call(MONDAY)]
     assert saved_count == 54 + 54
     assert count_rates(FRIDAY) == 54
     assert count_rates(SATURDAY) == 54
+    assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY, SUNDAY]
 
 
-def test_nothing_is_requested_when_rates_are_up_to_date() -> None:
-    make_rate("USD", SATURDAY, "83.3782")
+def test_rates_for_tomorrow_are_loaded_once_the_bank_sets_them() -> None:
+    # В пятницу днём банк уже установил курсы на субботу: операции субботы, в том числе операции правил сразу после
+    # полуночи владельца, найдут их загруженными
+    mark_checked(THURSDAY)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
+        services.load_missing_rates(now=FRIDAY_AFTERNOON)
+
+    assert fetch.call_args_list == [mock.call(FRIDAY), mock.call(SATURDAY)]
+    assert count_rates(SATURDAY) == 54
+    assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY]
+
+
+def test_day_without_its_rates_is_asked_again_later() -> None:
+    mark_checked(THURSDAY)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_before_saturday_rates):
+        services.load_missing_rates(now=FRIDAY_AFTERNOON)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
+        services.load_missing_rates(now=FRIDAY_AFTERNOON)
+
+    assert fetch.call_args_list == [mock.call(SATURDAY)]
+    assert count_rates(SATURDAY) == 54
+    assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY]
+
+
+def test_nothing_is_requested_when_every_day_is_checked() -> None:
+    mark_checked(SATURDAY, SUNDAY, MONDAY)
 
     with mock.patch.object(services.cbr_client, "fetch_daily_rates") as fetch:
-        saved_count = services.load_missing_rates(today=SATURDAY)
+        saved_count = services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
     fetch.assert_not_called()
     assert saved_count == 0
 
 
+def test_rates_of_one_currency_do_not_hide_missing_days() -> None:
+    # Демонстрационные данные и история одной валюты пишут курсы без отметок, поэтому дни остальных валют всё равно догружаются
+    mark_checked(THURSDAY)
+    make_rate("USD", SATURDAY, "83.3782")
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank):
+        saved_count = services.load_missing_rates(now=SUNDAY_AFTERNOON)
+
+    assert saved_count == 54 + 53
+    assert ExchangeRate.objects.filter(currency="EUR", date__in=[FRIDAY, SATURDAY]).count() == 2
+
+
 def test_bank_failure_keeps_the_days_loaded_before_it() -> None:
+    mark_checked(THURSDAY)
     make_rate("USD", THURSDAY, "82.5000")
     responses = [read_daily_fixture(FRIDAY_RESPONSE), RateSourceError("Банк России не ответил")]
 
@@ -95,10 +149,11 @@ def test_bank_failure_keeps_the_days_loaded_before_it() -> None:
         mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=responses),
         pytest.raises(RateSourceError),
     ):
-        services.load_missing_rates(today=SUNDAY)
+        services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
     assert count_rates(FRIDAY) == 54
     assert count_rates(SATURDAY) == 0
+    assert read_checked_dates() == [THURSDAY, FRIDAY]
     assert ExchangeRate.objects.get(currency="USD", date=THURSDAY).value == Decimal("82.5000")
 
 
@@ -107,17 +162,18 @@ def test_unexpected_answer_writes_nothing() -> None:
         mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=RateFormatError("Неожиданный курс")),
         pytest.raises(RateFormatError),
     ):
-        services.load_missing_rates(today=SUNDAY)
+        services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
     assert not ExchangeRate.objects.exists()
+    assert not DailyRatesCheck.objects.exists()
 
 
 def test_stop_request_ends_loading_between_days() -> None:
-    make_rate("USD", THURSDAY, "82.5000")
+    mark_checked(THURSDAY)
     stop_answers = iter([False, True])
 
     with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
-        services.load_missing_rates(today=SUNDAY, should_stop=lambda: next(stop_answers))
+        services.load_missing_rates(should_stop=lambda: next(stop_answers), now=SUNDAY_AFTERNOON)
 
     assert fetch.call_args_list == [mock.call(FRIDAY)]
 

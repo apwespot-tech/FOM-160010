@@ -14,11 +14,10 @@ import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { ApiError, describeError } from "../services/apiClient";
 import type { Account } from "../types/ledger";
+import { isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
 import { formatMoney } from "../utils/money";
 
 const SKELETON_CARD_COUNT = 3;
-// Общий баланс API отдаёт в рублях
-const TOTAL_CURRENCY = "RUB";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const PAGE_HEADING_REF = "pageHeading";
@@ -41,8 +40,9 @@ const accounts = computed(() => data.value?.items ?? []);
 const activeAccounts = computed(() => accounts.value.filter((account) => !account.isArchived));
 const archivedAccounts = computed(() => accounts.value.filter((account) => account.isArchived));
 const hasAccounts = computed(() => accounts.value.length > 0);
-const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", TOTAL_CURRENCY));
-const hasForeignAccounts = computed(() => (data.value?.items ?? []).some((account) => account.currency !== TOTAL_CURRENCY));
+// Общий баланс API отдаёт в рублях
+const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", RUBLE_CURRENCY));
+const hasForeignAccounts = computed(() => accounts.value.some((account) => isForeignCurrency(account.currency)));
 const loadErrorText = computed(() => describeError(error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
 

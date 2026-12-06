@@ -6,17 +6,17 @@ from django.db import models
 from django.db.models import ExpressionWrapper, F, Q, Sum, Value
 from django.db.models.functions import Coalesce, Round
 
-from currencies.models import ExchangeRate
+from currencies.models import CURRENCY_CODE_LENGTH, CURRENCY_CODE_PATTERN, ExchangeRate
 
 MONEY_MAX_DIGITS = 14
 MONEY_DECIMAL_PLACES = 2
+# Сумма в numeric(14,2) меньше 10 в двенадцатой степени: двенадцать цифр до точки
+MONEY_LIMIT = Decimal(10) ** (MONEY_MAX_DIGITS - MONEY_DECIMAL_PLACES)
 DEFAULT_CURRENCY = "RUB"
-CURRENCY_CODE_PATTERN = r"^[A-Z]{3}$"
 ACCOUNT_NAME_MAX_LENGTH = 100
 CATEGORY_NAME_MAX_LENGTH = 60
 NOTE_MAX_LENGTH = 255
 ACCOUNT_KIND_MAX_LENGTH = 16
-CURRENCY_CODE_LENGTH = 3
 CATEGORY_KIND_MAX_LENGTH = 8
 OPERATION_KIND_MAX_LENGTH = 12
 RULE_NAME_MAX_LENGTH = 100
@@ -69,13 +69,13 @@ def build_money_field() -> models.DecimalField:
     return models.DecimalField(max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES)
 
 
-def build_rub_amount(prefix: str = "") -> Coalesce:
+def build_rub_amount() -> Coalesce:
     # Рублёвый эквивалент считается у каждой операции и округляется до копейки: ROUND в PostgreSQL округляет половину от нуля,
     # как ROUND_HALF_UP в Python, поэтому итоги равны суммам эквивалентов, которые видны в списке операций.
     # У рублёвой операции курса нет, соединение даёт NULL, и берётся сама сумма
-    amount = F(f"{prefix}amount")
-    rate_value = F(f"{prefix}exchange_rate__value")
-    rate_nominal = F(f"{prefix}exchange_rate__nominal")
+    amount = F("amount")
+    rate_value = F("exchange_rate__value")
+    rate_nominal = F("exchange_rate__nominal")
     exact_rub_amount = ExpressionWrapper(amount * rate_value / rate_nominal, output_field=models.DecimalField())
     rounded_rub_amount = Round(exact_rub_amount, MONEY_DECIMAL_PLACES)
 

@@ -11,7 +11,7 @@ from currencies.models import ExchangeRate
 from currencies.tests.factories import make_rate
 from finance_planner.testing import JsonSender
 from ledger import services
-from ledger.models import Account, Category, Operation, Transfer
+from ledger.models import Account, build_rub_amount, Category, Operation, Transfer
 from ledger.tests.factories import make_account, read_messages
 from users.models import User
 
@@ -21,6 +21,7 @@ TRANSFERS_URL = "/api/transfers"
 SATURDAY = date(2026, 11, 14)
 SUNDAY = date(2026, 11, 15)
 WEDNESDAY = date(2026, 11, 18)
+BEFORE_FIRST_RATE = date(2026, 11, 10)
 MISSING_RATE_MESSAGE = "Курса валюты счёта на эту дату нет"
 EXAMPLE_COUNT = 100
 
@@ -100,7 +101,8 @@ class TestOperationRates:
         assert Operation.objects.get().exchange_rate is None
 
     def test_operation_before_the_first_rate_is_rejected(self, send_json: JsonSender, dollar_account: Account, groceries: Category) -> None:
-        response = send_json("POST", OPERATIONS_URL, build_expense_body(dollar_account, groceries, date(2026, 11, 10)))
+        body = build_expense_body(dollar_account, groceries, BEFORE_FIRST_RATE)
+        response = send_json("POST", OPERATIONS_URL, body)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert read_messages(response) == {"date": MISSING_RATE_MESSAGE}
@@ -177,6 +179,27 @@ class TestCurrencyTransfers:
         assert response.json()["exchange_difference"] == "0.00"
         assert rate_dates == {WEDNESDAY}
 
+    def test_transfer_between_two_foreign_currencies_uses_both_rates(self, send_json: JsonSender, user: User, dollar_account: Account) -> None:
+        # 100 долларов по 82.50 стоят 8 250 рублей, 85 евро по 95 стоят 8 075: на обмене потеряно 175 рублей
+        make_rate("EUR", WEDNESDAY, "95.0000")
+        euro_account = Account.objects.create(user=user, name="Евро", kind="cash", currency="EUR")
+        body = build_transfer_body(dollar_account, euro_account, amount_in="85.00")
+        response = send_json("POST", TRANSFERS_URL, body)
+        rate_currencies = set(Operation.objects.values_list("exchange_rate__currency", flat=True))
+
+        assert response.status_code == HTTPStatus.CREATED
+        assert response.json()["exchange_difference"] == "175.00"
+        assert rate_currencies == {"USD", "EUR"}
+
+    def test_too_large_exchange_difference_is_rejected(self, send_json: JsonSender, card_account: Account, dollar_account: Account) -> None:
+        # Каждая сумма укладывается в двенадцать цифр, но разница в рублях вышла бы за предел поля перевода
+        body = build_transfer_body(dollar_account, card_account, amount_out="999999999999.99", amount_in="1.00")
+        response = send_json("POST", TRANSFERS_URL, body)
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert read_messages(response) == {"amount_in": "Курсовая разница вышла больше допустимой, проверьте обе суммы"}
+        assert not Transfer.objects.exists()
+
     def test_transfer_without_rate_on_its_date_is_rejected(self, send_json: JsonSender, card_account: Account, dollar_account: Account) -> None:
         body = build_transfer_body(card_account, dollar_account, amount_in="1.00", date="2026-11-10")
         response = send_json("POST", TRANSFERS_URL, body)
@@ -192,6 +215,19 @@ def test_exchange_rates_route_lists_loaded_rates(csrf_client: Client) -> None:
     response = csrf_client.get("/api/exchange-rates")
 
     assert response.json()["items"] == [{"currency": "USD", "date": "2026-11-18", "nominal": 1, "value": "82.5000"}]
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("signed_in_user", "frozen_now", "usd_rates")
+def test_rate_set_for_a_later_day_is_not_used_yet(csrf_client: Client, dollar_account: Account) -> None:
+    # Курс на завтра банк публикует заранее, но в остаток и список курсов он попадает только в свой день
+    make_rate("USD", date(2026, 11, 22), "99.0000")
+    rates_response = csrf_client.get("/api/exchange-rates")
+    account_response = csrf_client.get(f"{ACCOUNTS_URL}/{dollar_account.id}")
+
+    assert rates_response.json()["items"][0]["date"] == "2026-11-18"
+    assert account_response.json()["rate_date"] == "2026-11-18"
+    assert account_response.json()["balance_rub"] == "8250.00"
 
 
 AMOUNTS = strategies.decimals(min_value=Decimal("0.01"), max_value=Decimal("99999.99"), places=2)
@@ -213,7 +249,25 @@ class TestCurrencyTransferInvariant(TestCase):
         operations = {operation.kind: operation for operation in transfer.operations.select_related("exchange_rate")}
         rub_amount_out = operations["transfer_out"].amount_rub
         rub_amount_in = operations["transfer_in"].amount_rub
+        sql_rub_amount = build_rub_amount()
+        sql_rows = transfer.operations.annotate(rub_amount=sql_rub_amount).values_list("kind", "rub_amount")
+        sql_rub_amounts = dict(sql_rows)
 
         # Списанное в рублях равно зачисленному в рублях плюс курсовая разница: перевод не создаёт и не уничтожает деньги
         self.assertEqual(rub_amount_out, rub_amount_in + transfer.exchange_difference)
         self.assertEqual(rub_amount_in, amount_in)
+        # Тот же эквивалент PostgreSQL считает в сводке и бюджетах: округление в базе совпадает с округлением в Python
+        self.assertEqual(sql_rub_amounts["transfer_out"], rub_amount_out)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("signed_in_user", "frozen_now")
+def test_balance_uses_the_earliest_rate_when_today_has_none(csrf_client: Client, user: User) -> None:
+    # Счёт открыт по курсу 21 ноября, а после смены пояса на западный у пользователя ещё 20-е: остаток всё равно в рублях
+    make_rate("USD", date(2026, 11, 21), "90.0000")
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD", initial_balance=Decimal("10.00"))
+    User.objects.filter(id=user.id).update(time_zone="America/New_York")
+    response = csrf_client.get(f"{ACCOUNTS_URL}/{dollar_account.id}")
+
+    assert response.json()["balance_rub"] == "900.00"
+    assert response.json()["rate_date"] == "2026-11-21"

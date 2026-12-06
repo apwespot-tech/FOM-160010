@@ -14,21 +14,30 @@ router = Router(tags=["Пользователь и вход"])
 
 # Десять попыток входа в минуту с одного адреса хватает человеку, который ошибся паролем, но не перебору паролей
 LOGIN_RATE = "10/m"
+# Десять попыток регистрации в час хватает человеку, который ошибся в форме. Каждая регистрация хэширует пароль и создаёт
+# учётную запись, поэтому без предела один адрес нагружал бы процессор и плодил учётные записи
+REGISTER_RATE = "10/h"
 
 
 class CsrfTokenError(Exception):
     pass
 
 
-class LoginRateThrottle(SimpleRateThrottle):
+class ClientAddressRateThrottle(SimpleRateThrottle):
     # Встроенные ограничители Ninja тут не годятся: проверка CSRF стоит на месте auth, и вход Ninja считает авторизованным.
     # AnonRateThrottle такой запрос пропускает, а AuthRateThrottle дал бы всем клиентам одну общую квоту. Ключ здесь адрес клиента
-    scope = "login"
-
     def get_cache_key(self, request: HttpRequest) -> str:
         client_address = self.get_ident(request)
 
         return self.cache_format % {"scope": self.scope, "ident": client_address}
+
+
+class LoginRateThrottle(ClientAddressRateThrottle):
+    scope = "login"
+
+
+class RegisterRateThrottle(ClientAddressRateThrottle):
+    scope = "register"
 
 
 def require_csrf_token(request: HttpRequest) -> bool:
@@ -46,7 +55,13 @@ def issue_csrf_token(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
-@router.post("/register", auth=require_csrf_token, response={201: UserOut}, summary="Зарегистрировать пользователя и начать сессию")
+@router.post(
+    "/register",
+    auth=require_csrf_token,
+    throttle=[RegisterRateThrottle(REGISTER_RATE)],
+    response={201: UserOut},
+    summary="Зарегистрировать пользователя и начать сессию",
+)
 def register(request: HttpRequest, payload: RegisterInput) -> Status[User]:
     user = services.register_user(payload.username, payload.password, payload.time_zone)
     login(request, user)

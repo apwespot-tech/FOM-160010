@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 # появляется обычно в течение часа после полуночи владельца, а после прогона с ошибкой следующая попытка будет через час
 TICK_SECONDS = 60
 RULES_INTERVAL_SECONDS = 3600
-# Банк России устанавливает курсы раз в день. Если он не ответил, повтор через час, а до тех пор действуют сохранённые курсы
-RATES_INTERVAL_SECONDS = 86400
-RATES_RETRY_SECONDS = 3600
+# Курсы тоже проверяются раз в час: Банк России публикует курсы на завтра днём, и операции нового дня должны найти их уже
+# загруженными. Пока курсы актуальны, проверка в банк не обращается, а после отказа банка повтор будет при следующей проверке
+RATES_INTERVAL_SECONDS = 3600
 # Пауза между проверками идёт короткими отрезками: так остановка по сигналу не ждёт конца минуты
 SLEEP_SLICE_SECONDS = 1
 
@@ -35,17 +35,14 @@ class Scheduler:
         tick_seconds: float = TICK_SECONDS,
         rules_interval_seconds: float = RULES_INTERVAL_SECONDS,
         rates_interval_seconds: float = RATES_INTERVAL_SECONDS,
-        rates_retry_seconds: float = RATES_RETRY_SECONDS,
     ) -> None:
         self.tick_seconds = tick_seconds
         self.rules_interval_seconds = rules_interval_seconds
         self.rates_interval_seconds = rates_interval_seconds
-        self.rates_retry_seconds = rates_retry_seconds
         self.is_stop_requested = False
         self.received_signal: int | None = None
         self.last_rules_run_at: float | None = None
         self.last_rates_run_at: float | None = None
-        self.rates_wait_seconds = rates_interval_seconds
 
     def install_signal_handlers(self) -> None:
         signal.signal(signal.SIGTERM, self.request_stop)
@@ -65,20 +62,21 @@ class Scheduler:
         return is_interval_over(self.last_rules_run_at, self.rules_interval_seconds)
 
     def is_rates_run_due(self) -> bool:
-        return is_interval_over(self.last_rates_run_at, self.rates_wait_seconds)
+        return is_interval_over(self.last_rates_run_at, self.rates_interval_seconds)
 
-    def load_rates(self) -> int | None:
-        # Ошибка загрузки пишется в журнал и не останавливает цикл: операции фиксируют последний сохранённый курс
+    def load_rates(self) -> int:
+        # Ошибка загрузки пишется в журнал и не останавливает цикл. Дни, загруженные до ошибки, остаются, а операции
+        # остальных дней фиксируют последний сохранённый курс
         try:
             return load_missing_rates(should_stop=self.should_stop)
         except RateSourceError as error:
-            logger.warning("Курсы Банка России не загружены, действуют сохранённые, повтор через час: %s", error)
+            logger.warning("Курсы загружены не полностью, повтор при следующей проверке: %s", error)
         except RateFormatError as error:
-            logger.error("Ответ Банка России не разобран, курсы не записаны, повтор через час: %s", error)
+            logger.error("Ответ Банка России не разобран, повтор при следующей проверке: %s", error)
         except Exception:
-            logger.exception("Загрузка курсов завершилась ошибкой, повтор через час")
+            logger.exception("Загрузка курсов завершилась ошибкой, повтор при следующей проверке")
 
-        return None
+        return 0
 
     def run_rates(self) -> None:
         close_old_connections()
@@ -89,13 +87,9 @@ class Scheduler:
         finally:
             connections.close_all()
 
-        if saved_count is None:
-            self.rates_wait_seconds = self.rates_retry_seconds
-
-            return
-
-        self.rates_wait_seconds = self.rates_interval_seconds
-        logger.info("Загрузка курсов Банка России: сохранено новых строк %s", saved_count)
+        # Проверка без новых курсов идёт каждый час и в журнал не пишется
+        if saved_count > 0:
+            logger.info("Загружены курсы Банка России, новых строк %s", saved_count)
 
     def run_rules(self) -> None:
         # За час простоя соединение с базой могло закрыться, поэтому Django заменяет устаревшие соединения перед прогоном.
@@ -139,7 +133,8 @@ class Scheduler:
         logger.info("Планировщик запущен")
 
         while not self.is_stop_requested:
-            # Курсы загружаются раньше правил: операция правила по счёту в валюте фиксирует курс на свою плановую дату
+            # Курсы проверяются раньше правил: операция правила по счёту в валюте фиксирует последний курс с датой не позже
+            # плановой, и курс, который банк уже установил на эту дату, должен успеть загрузиться
             if self.is_rates_run_due():
                 self.run_rates()
 

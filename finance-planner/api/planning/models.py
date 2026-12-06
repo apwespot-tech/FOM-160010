@@ -31,12 +31,13 @@ class BudgetQuerySet(models.QuerySet):
         # по её зафиксированному курсу. Границы месяца подставляются в подзапрос значениями, поэтому он идёт по индексу
         # «пользователь и дата»
         month_end = next_month_start(month_start)
+        expense_sum = Sum(build_rub_amount())
 
         monthly_expenses = (
             Operation.objects
             .filter(user=OuterRef("user"), category=OuterRef("category"), kind=OperationKind.EXPENSE, date__gte=month_start, date__lt=month_end)
             .values("category")
-            .annotate(total=Sum(build_rub_amount()))
+            .annotate(total=expense_sum)
             .values("total")
         )
 

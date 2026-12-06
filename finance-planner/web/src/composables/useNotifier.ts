@@ -1,6 +1,6 @@
 import { useToast } from "primevue/usetoast";
 
-import { describeError } from "../services/apiClient";
+import { describeError, isServerFailureWithNumber } from "../services/apiClient";
 
 const NOTIFICATION_LIFE_MS = 6000;
 const ERROR_SUMMARY = "Не получилось";
@@ -13,7 +13,10 @@ export function useNotifier() {
     }
 
     function notifyError(error: unknown): void {
-        toast.add({ severity: "error", summary: ERROR_SUMMARY, detail: describeError(error), life: NOTIFICATION_LIFE_MS });
+        // Уведомление с номером ошибки не закрывается само: номер нужно успеть переписать или скопировать
+        const life = isServerFailureWithNumber(error) ? undefined : NOTIFICATION_LIFE_MS;
+
+        toast.add({ severity: "error", summary: ERROR_SUMMARY, detail: describeError(error), life });
     }
 
     function notifyInfo(summary: string, detail: string): void {

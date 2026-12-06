@@ -11,7 +11,7 @@ from django.db.models import Sum
 from currencies.cbr_client import parse_rate_history
 from currencies.services import save_rates
 from ledger import services as ledger_services
-from ledger.models import Account, Category, Operation
+from ledger.models import Account, build_rub_amount, Category, Operation
 from planning import services as planning_services
 from planning.months import first_day_of_month, next_month_start
 from recurring import services as recurring_services
@@ -56,20 +56,31 @@ MONTHLY_PAYMENTS = (
 
 
 class Command(BaseCommand):
-    help = "Создаёт демонстрационного пользователя с данными за три месяца, а при повторном запуске пересоздаёт его данные"
+    help = "Создаёт демонстрационного пользователя с данными за три месяца, а с --replace пересоздаёт его данные"
 
     def add_arguments(self, parser: CommandParser) -> None:
-        parser.add_argument("--username", required=True, help="Логин. Если такой пользователь уже есть, его данные удаляются и создаются заново")
+        parser.add_argument("--username", required=True, help="Логин демонстрационного пользователя")
         parser.add_argument("--password", required=True, help="Пароль, проверяется валидаторами Django")
         parser.add_argument("--time-zone", default=DEFAULT_TIME_ZONE, help="Часовой пояс пользователя")
 
+        parser.add_argument(
+            "--replace",
+            action="store_true",
+            help="Удалить пользователя с этим логином вместе со всеми его данными и создать заново",
+        )
+
     def handle(self, *args: object, **options: object) -> None:
-        username = options["username"]
+        # Логин приводится к тому же виду, что и при регистрации: иначе повторный запуск не нашёл бы созданного пользователя
+        username = User.normalize_username(options["username"])
         existing_user = User.objects.filter(username=username).first()
 
         # Команда стирает данные пользователя, поэтому сотрудника с доступом к админке она не трогает
         if existing_user is not None and (existing_user.is_staff or existing_user.is_superuser):
             raise CommandError(f"Пользователь {username} входит в админку, поэтому демонстрационные данные для него не создаются")
+
+        # Без явного согласия чужие данные не удаляются: логин мог совпасть с настоящим пользователем
+        if existing_user is not None and not options["replace"]:
+            raise CommandError(f"Пользователь {username} уже есть. Чтобы удалить его данные и создать заново, добавьте --replace")
 
         with transaction.atomic():
             if existing_user is not None:
@@ -208,10 +219,12 @@ class DemoSeeder:
         ledger_services.transfer_money(self.user, card_id, dollars_id, roubles_out, dollars_in, exchange_date, "Покупка долларов")
 
     def sum_month_expenses(self, category: Category, month_start: date) -> Decimal:
+        # Лимит считается от рублёвых эквивалентов, как потраченное в самом бюджете
         month_end = next_month_start(month_start)
         month_expenses = Operation.objects.for_user(self.user).filter(category=category, date__gte=month_start, date__lt=month_end)
+        rub_sum = Sum(build_rub_amount())
 
-        return month_expenses.aggregate(total=Sum("amount"))["total"] or Decimal("0")
+        return month_expenses.aggregate(total=rub_sum)["total"] or Decimal("0")
 
     def round_limit(self, amount: Decimal) -> Decimal:
         rounded_amount = (amount / HUNDRED).quantize(Decimal("1"), rounding=ROUND_DOWN) * HUNDRED

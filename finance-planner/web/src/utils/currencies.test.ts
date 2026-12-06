@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { describeCurrencyName, isForeignCurrency, listCurrencyOptions } from "./currencies";
+import { buildAmountLabel, describeCurrencyName, describeExchangeDifference, isForeignCurrency, listCurrencyOptions } from "./currencies";
+import { NON_BREAKING_SPACE } from "./money";
+import type { ExchangeRate } from "../types/currencies";
 
-function buildRate(currency: string) {
+function buildRate(currency: string): ExchangeRate {
     return { currency, date: "2026-12-05", nominal: 1, value: "1.0000" };
 }
 
@@ -34,5 +36,34 @@ describe("isForeignCurrency", () => {
     it("tells the rouble apart from other currencies", () => {
         expect(isForeignCurrency("RUB")).toBe(false);
         expect(isForeignCurrency("USD")).toBe(true);
+    });
+});
+
+describe("buildAmountLabel", () => {
+    it("names the currency of the chosen account", () => {
+        expect(buildAmountLabel("USD")).toBe("Сумма, USD");
+        expect(buildAmountLabel("RUB", "Зачислено")).toBe("Зачислено, ₽");
+    });
+
+    it("leaves the currency out until an account is chosen", () => {
+        expect(buildAmountLabel(null)).toBe("Сумма");
+    });
+});
+
+describe("describeExchangeDifference", () => {
+    it("calls a positive difference a loss and shows it without a sign", () => {
+        const expectedText = { isGain: false, label: "Потеря на обмене", amountText: `190.56${NON_BREAKING_SPACE}₽` };
+
+        expect(describeExchangeDifference("190.56")).toEqual(expectedText);
+    });
+
+    it("calls a negative difference a gain", () => {
+        const expectedText = { isGain: true, label: "Выгода от обмена", amountText: `50.00${NON_BREAKING_SPACE}₽` };
+
+        expect(describeExchangeDifference("-50.00")).toEqual(expectedText);
+    });
+
+    it("has nothing to say about a zero difference", () => {
+        expect(describeExchangeDifference("0.00")).toBeNull();
     });
 });

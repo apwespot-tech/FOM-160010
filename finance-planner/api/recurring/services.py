@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 import logging
 
@@ -22,13 +22,11 @@ from ledger.services import (
     lock_own_accounts,
 )
 from recurring.schedule import find_first_plan_date, find_next_plan_date
-from users.models import User
+from users.models import find_latest_today, User
 
 logger = logging.getLogger(__name__)
 
 UNIQUE_RULE_DATE_CONSTRAINT = "ledger_operation_unique_rule_date"
-# Самый восточный часовой пояс опережает UTC на 14 часов: позже этой даты «сегодня» нет ни у одного пользователя
-LATEST_UTC_OFFSET = timedelta(hours=14)
 # Изменение этих полей у включённого правила сначала применяет наступившие даты по прежним значениям
 FIELDS_APPLIED_BEFORE_CHANGE = ("name", "account_id", "category_id", "amount", "end_date")
 
@@ -205,7 +203,8 @@ def apply_rule(rule_id: int) -> int:
 
 
 def list_due_rule_ids() -> list[int]:
-    latest_today = (timezone.now() + LATEST_UTC_OFFSET).date()
+    # Позже самого восточного «сегодня» плановых дат, наступивших хоть у кого-то, нет
+    latest_today = find_latest_today(timezone.now())
     is_within_term = Q(end_date__isnull=True) | Q(end_date__gte=F("next_date"))
     due_rules = RecurringRule.objects.filter(is_within_term, is_active=True, next_date__lte=latest_today).order_by("id")
 
@@ -231,9 +230,14 @@ def apply_due_rules(should_stop: Callable[[], bool] | None = None) -> RuleRunRes
         checked_count += 1
 
         # Ошибка одного правила пишется в журнал и не мешает остальным. Его next_date откатывается вместе с транзакцией,
-        # и правило применится при следующем запуске
+        # и правило применится при следующем запуске. Ожидаемый отказ, например курса на плановую дату ещё нет, пишется
+        # одной строкой: трассировка нужна только неожиданной ошибке
         try:
             operation_count += apply_rule(rule_id)
+        except RecurringRuleError as error:
+            rule_messages = ", ".join(message for _, message in error.field_errors)
+            logger.warning("Правило %s не применилось и будет применено при следующем запуске: %s", rule_id, rule_messages)
+            failed_count += 1
         except Exception:
             logger.exception("Правило %s не применилось и будет применено при следующем запуске", rule_id)
             failed_count += 1

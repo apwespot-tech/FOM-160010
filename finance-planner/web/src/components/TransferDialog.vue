@@ -12,14 +12,14 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useTransferMutations } from "../composables/useTransfers";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, TransferInput } from "../types/ledger";
 import { listActiveAccountOptions } from "../utils/accountOptions";
+import { buildAmountLabel, describeExchangeDifference } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
-import { ROUBLE_CURRENCY } from "../utils/currencies";
 import { buildLabelId } from "../utils/formIds";
-import { describeCurrency, formatMoney, isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface TransferForm {
     fromAccountId: number | null;
@@ -43,13 +43,15 @@ const DATE_HINT = "Не позже сегодняшнего дня";
 const NOTE_HINT = "Попадёт в обе операции перевода";
 const TRANSFER_BALANCE_FACT = "Общий баланс от перевода не меняется";
 // Между валютами зачисленную сумму назначает банк, поэтому её вводят вручную, а разницу с курсом Банка России считает сервер
-const CROSS_CURRENCY_FACT = "Разница с курсом Банка России запишется как курсовая разница, в сводке она отдельно от расходов";
+const CROSS_CURRENCY_FACT = "Отклонение от курса Банка России запишется как курсовая разница и в сводке будет отдельно от расходов";
 const TRANSFER_EDIT_FACT = "Изменить перевод нельзя: ошибочный удаляется и записывается заново";
 const AMOUNT_IN_HINT = "Сколько пришло на счёт зачисления по курсу банка";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
-const SHOWN_FIELD_NAMES = ["from_account_id", "to_account_id", "amount_out", "amount_in", "date", "note"];
+const SHOWN_FIELD_NAMES = ["from_account_id", "to_account_id", "amount_out", "date", "note"];
+// Поле зачисления видно только при переводе между валютами: иначе его ошибка ушла бы под скрытое поле
+const CROSS_CURRENCY_FIELD_NAMES = [...SHOWN_FIELD_NAMES, "amount_in"];
 
 const props = defineProps<{
     accounts: Account[];
@@ -87,8 +89,9 @@ const fromCurrency = computed(() => readAccountCurrency(form.fromAccountId));
 const toCurrency = computed(() => readAccountCurrency(form.toAccountId));
 const isCrossCurrency = computed(() => form.fromAccountId !== null && form.toAccountId !== null && fromCurrency.value !== toCurrency.value);
 const amountTitle = computed(() => (isCrossCurrency.value ? "Списано" : "Сумма"));
-const amountLabel = computed(() => `${amountTitle.value}, ${describeCurrency(fromCurrency.value)}`);
-const amountInLabel = computed(() => `Зачислено, ${describeCurrency(toCurrency.value)}`);
+const amountLabel = computed(() => buildAmountLabel(fromCurrency.value, amountTitle.value));
+const amountInLabel = computed(() => buildAmountLabel(toCurrency.value, "Зачислено"));
+const shownFieldNames = computed(() => (isCrossCurrency.value ? CROSS_CURRENCY_FIELD_NAMES : SHOWN_FIELD_NAMES));
 const balanceFact = computed(() => (isCrossCurrency.value ? CROSS_CURRENCY_FACT : TRANSFER_BALANCE_FACT));
 const transferFact = computed(() => `${balanceFact.value}. ${TRANSFER_EDIT_FACT}`);
 
@@ -105,12 +108,12 @@ const fromPassThrough = computed(() => ({
 const toPassThrough = computed(() => ({ label: describeInput(TO_INPUT_ID, "to_account_id", { isRequired: true }) }));
 const datePassThrough = computed(() => ({ pcInputText: { root: describeInput(DATE_INPUT_ID, "date", { hasHint: true, isRequired: true }) } }));
 
-function readAccountCurrency(accountId: number | null): string {
+function readAccountCurrency(accountId: number | null): string | null {
     if (accountId === null) {
-        return ROUBLE_CURRENCY;
+        return null;
     }
 
-    return accountsById.value.get(accountId)?.currency ?? ROUBLE_CURRENCY;
+    return accountsById.value.get(accountId)?.currency ?? null;
 }
 
 function resetForm(): void {
@@ -212,7 +215,7 @@ function close(): void {
 
 function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
-    const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames.value);
 
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
@@ -221,18 +224,18 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 
 function describeCreatedTransfer(exchangeDifference: string): string {
-    if (isZeroAmount(exchangeDifference)) {
+    const difference = describeExchangeDifference(exchangeDifference);
+
+    if (difference === null) {
         return "Перевод добавлен";
     }
 
-    const differenceText = formatMoney(exchangeDifference, ROUBLE_CURRENCY);
-
-    return `Перевод добавлен. Курсовая разница ${differenceText}`;
+    return `Перевод добавлен. ${difference.label} ${difference.amountText}`;
 }
 
 async function save(): Promise<void> {

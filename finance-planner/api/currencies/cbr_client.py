@@ -8,6 +8,8 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ElementTree
 
+from currencies.models import CURRENCY_CODE_PATTERN
+
 DAILY_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 RATE_HISTORY_URL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
 TIMEOUT_SECONDS = 10
@@ -15,11 +17,15 @@ TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 EXPECTED_CHARSET = "windows-1251"
 XML_CONTENT_TYPES = frozenset({"application/xml", "text/xml"})
+# Своё имя клиента вместо Python-urllib: защита сайтов от ботов чаще отказывает клиенту без имени
+USER_AGENT = "finance-planner/1.0"
 REQUEST_DATE_FORMAT = "%d/%m/%Y"
 
-DECLARED_ENCODING_PATTERN = re.compile(rb'<\?xml[^>]*encoding="([^"]+)"')
+DECLARED_ENCODING_PATTERN = re.compile(rb"<\?xml[^>]*encoding=\"([^\"]+)\"")
+# Ответы банка обходятся без DTD. Объявление сущностей позволило бы раздуть небольшой ответ при разборе до сотен мегабайт
+DTD_MARKUP_PATTERN = re.compile(rb"<!(DOCTYPE|ENTITY)", re.IGNORECASE)
 RESPONSE_DATE_PATTERN = re.compile(r"([0-9]{2})\.([0-9]{2})\.([0-9]{4})")
-CURRENCY_CODE_PATTERN = re.compile(r"[A-Z]{3}")
+CURRENCY_CODE_FORMAT = re.compile(CURRENCY_CODE_PATTERN)
 CURRENCY_ID_PATTERN = re.compile(r"R[0-9A-Z]{4,7}")
 NOMINAL_PATTERN = re.compile(r"[1-9][0-9]{0,8}")
 # Банк России пишет курс с десятичной запятой и четырьмя знаками после неё: 83,3782. Целая часть влезает в numeric(12,4)
@@ -59,7 +65,7 @@ def check_content_type(headers: Message) -> None:
 
 
 def download(url: str) -> bytes:
-    request = Request(url, headers={"Accept": "application/xml"})
+    request = Request(url, headers={"Accept": "application/xml", "User-Agent": USER_AGENT})
 
     # Сюда попадают отказ соединения, ошибка TLS, ответ HTTP с кодом ошибки и тайм-аут: все они наследуют OSError
     try:
@@ -91,6 +97,9 @@ def parse_xml(content: bytes) -> ElementTree.Element:
     if read_declared_encoding(content) != EXPECTED_CHARSET:
         raise RateFormatError("Ответ объявляет не ту кодировку")
 
+    if DTD_MARKUP_PATTERN.search(content) is not None:
+        raise RateFormatError("Ответ содержит объявление DTD")
+
     try:
         root = ElementTree.fromstring(content)
     except ElementTree.ParseError as error:
@@ -112,36 +121,42 @@ def read_child_text(element: ElementTree.Element, tag: str) -> str:
 
 
 def parse_response_date(text: str | None) -> date:
-    match = RESPONSE_DATE_PATTERN.fullmatch(text or "")
+    if text is None:
+        raise RateFormatError("В ответе нет даты")
+
+    match = RESPONSE_DATE_PATTERN.fullmatch(text)
 
     if match is None:
-        raise RateFormatError(f"Неожиданная дата в ответе: {text!r}")
+        raise RateFormatError(f"Неожиданная дата в ответе: «{text}»")
 
     day_text, month_text, year_text = match.groups()
 
     try:
         return date(int(year_text), int(month_text), int(day_text))
     except ValueError as error:
-        raise RateFormatError(f"Несуществующая дата в ответе: {text!r}") from error
+        raise RateFormatError(f"Несуществующая дата в ответе: «{text}»") from error
 
 
 def parse_currency_code(text: str) -> str:
-    if CURRENCY_CODE_PATTERN.fullmatch(text) is None:
-        raise RateFormatError(f"Неожиданный код валюты: {text!r}")
+    if CURRENCY_CODE_FORMAT.fullmatch(text) is None:
+        raise RateFormatError(f"Неожиданный код валюты: «{text}»")
 
     return text
 
 
 def parse_currency_id(text: str | None) -> str:
-    if text is None or CURRENCY_ID_PATTERN.fullmatch(text) is None:
-        raise RateFormatError(f"Неожиданный идентификатор валюты: {text!r}")
+    if text is None:
+        raise RateFormatError("В ответе нет идентификатора валюты")
+
+    if CURRENCY_ID_PATTERN.fullmatch(text) is None:
+        raise RateFormatError(f"Неожиданный идентификатор валюты: «{text}»")
 
     return text
 
 
 def parse_nominal(text: str) -> int:
     if NOMINAL_PATTERN.fullmatch(text) is None:
-        raise RateFormatError(f"Неожиданный номинал: {text!r}")
+        raise RateFormatError(f"Неожиданный номинал: «{text}»")
 
     return int(text)
 
@@ -150,13 +165,13 @@ def parse_rate_value(text: str) -> Decimal:
     match = RATE_VALUE_PATTERN.fullmatch(text)
 
     if match is None:
-        raise RateFormatError(f"Неожиданный курс: {text!r}")
+        raise RateFormatError(f"Неожиданный курс: «{text}»")
 
     integer_digits, fraction_digits = match.groups()
     value = Decimal(f"{integer_digits}.{fraction_digits}")
 
     if value <= 0:
-        raise RateFormatError(f"Курс не больше нуля: {text!r}")
+        raise RateFormatError(f"Курс не больше нуля: «{text}»")
 
     return value
 
@@ -189,7 +204,7 @@ def parse_rate_history(content: bytes, currency: str, currency_id: str) -> list[
     response_currency_id = root.get("ID")
 
     if response_currency_id != currency_id:
-        raise RateFormatError(f"Ответ пришёл не по той валюте: {response_currency_id!r}")
+        raise RateFormatError(f"Ответ пришёл не по той валюте: «{response_currency_id}»")
 
     rates = []
     seen_dates = set()

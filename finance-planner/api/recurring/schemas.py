@@ -5,8 +5,8 @@ from ninja import Schema
 from pydantic import ConfigDict, Field, StringConstraints
 
 from ledger.models import MONTH_DAY_RANGE, RULE_NAME_MAX_LENGTH
-from ledger.schemas import MoneyOut, PlannerDate, PositiveAmount, StrictFlag, StrictId, TEXT_CHARACTER_CHECK
-from users.schemas import StrictInput
+from ledger.schemas import MoneyOut, PositiveAmount, StrictFlag, StrictId, TEXT_CHARACTER_CHECK
+from users.schemas import PlannerDate, StrictInput
 
 RULE_EXAMPLE = {
     "name": "Аренда квартиры",

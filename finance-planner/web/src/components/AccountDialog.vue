@@ -13,9 +13,9 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useExchangeRatesQuery } from "../composables/useExchangeRates";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, AccountKind } from "../types/ledger";
-import { listCurrencyOptions, ROUBLE_CURRENCY } from "../utils/currencies";
+import { describeCurrencyName, listCurrencyOptions, RUBLE_CURRENCY } from "../utils/currencies";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
@@ -36,6 +36,7 @@ const ARCHIVE_INPUT_ID = "account-archived";
 const ARCHIVE_LABEL = "Счёт в архиве: скрыт из выбора, не принимает новые операции, а его периодические правила выключаются";
 const KIND_HINT = "Тип после создания не меняется";
 const CURRENCY_HINT = "Валюта после создания не меняется. В списке валюты, по которым уже загружен курс Банка России";
+const CURRENCY_LIST_FAILED_TEXT = "Список валют не загрузился, пока можно выбрать только рубль";
 const BALANCE_HINT = "Сколько денег было на счёте до первой операции, можно с минусом";
 const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 // Пример записан так же, как суммы выводятся на экран: с пробелом между разрядами и знаком минуса. Ввод принимает и дефис
@@ -56,14 +57,15 @@ const props = defineProps<{
 const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useAccountMutations();
-const ratesQuery = useExchangeRatesQuery();
+const isCurrencyListNeeded = computed(() => isVisible.value && props.account === null);
+const ratesQuery = useExchangeRatesQuery(isCurrencyListNeeded);
 const { notifySuccess } = useNotifier();
 const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
 
 const form = reactive<AccountForm>({
     name: "",
     kind: DEFAULT_KIND,
-    currency: ROUBLE_CURRENCY,
+    currency: RUBLE_CURRENCY,
     initialBalance: DEFAULT_INITIAL_BALANCE,
     isArchived: false,
 });
@@ -78,6 +80,8 @@ const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение�
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const fixedFacts = computed(() => describeFixedFacts(props.account));
 const currencyOptions = computed(() => listCurrencyOptions(ratesQuery.data.value ?? []));
+const isCurrencyListLoading = computed(() => ratesQuery.isFetching.value && ratesQuery.data.value === undefined);
+const isCurrencyListFailed = computed(() => ratesQuery.isError.value && ratesQuery.data.value === undefined);
 const balanceCurrency = computed(() => props.account?.currency ?? form.currency);
 const balanceLabel = computed(() => `Начальный остаток, ${describeCurrency(balanceCurrency.value)}`);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
@@ -92,7 +96,13 @@ function describeFixedFacts(account: Account | null): string {
         return "";
     }
 
-    return `Тип: ${ACCOUNT_KIND_LABELS[account.kind]}, валюта: ${account.currency}`;
+    const currencyName = describeCurrencyName(account.currency);
+
+    return `Тип: ${ACCOUNT_KIND_LABELS[account.kind]}, валюта: ${currencyName} (${account.currency})`;
+}
+
+function retryCurrencyList(): void {
+    void ratesQuery.refetch();
 }
 
 function resetForm(): void {
@@ -100,7 +110,7 @@ function resetForm(): void {
 
     form.name = account?.name ?? "";
     form.kind = account?.kind ?? DEFAULT_KIND;
-    form.currency = account?.currency ?? ROUBLE_CURRENCY;
+    form.currency = account?.currency ?? RUBLE_CURRENCY;
     form.initialBalance = account?.initialBalance ?? DEFAULT_INITIAL_BALANCE;
     form.isArchived = account?.isArchived ?? false;
     formError.value = "";
@@ -150,7 +160,7 @@ function showSaveError(error: unknown): void {
         return;
     }
 
-    formError.value = describeError(error);
+    formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
 }
 
 async function saveAccount(initialBalance: string): Promise<void> {
@@ -246,10 +256,19 @@ async function save(): Promise<void> {
                     option-label="label"
                     option-value="value"
                     :invalid="Boolean(fieldErrors.currency)"
+                    :loading="isCurrencyListLoading"
                     filter
+                    filter-placeholder="Поиск валюты"
                     fluid
                 />
             </FormField>
+
+            <Message v-if="!isEditing && isCurrencyListFailed" severity="warn" :closable="false">
+                <div class="inline-notice">
+                    <span>{{ CURRENCY_LIST_FAILED_TEXT }}</span>
+                    <Button label="Повторить" size="small" severity="secondary" outlined @click="retryCurrencyList" />
+                </div>
+            </Message>
 
             <p v-if="isEditing" class="dialog-form__fact">{{ fixedFacts }}</p>
 

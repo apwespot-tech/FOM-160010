@@ -6,11 +6,10 @@ import type { DataTablePageEvent, DataTableSortEvent } from "primevue/datatable"
 import { computed } from "vue";
 
 import type { Account, Category, Operation, OperationKind, OperationSort } from "../types/ledger";
+import { RUBLE_CURRENCY } from "../utils/currencies";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
-import { NON_BREAKING_SPACE } from "../utils/money";
+import { describeCurrency, groupThousands, NON_BREAKING_SPACE } from "../utils/money";
 
-const DEFAULT_CURRENCY = "RUB";
-const RUB_CURRENCY = "RUB";
 const DATE_FIELD = "date";
 const ASCENDING_ORDER = 1;
 const DESCENDING_ORDER = -1;
@@ -59,17 +58,22 @@ function readCategoryName(operation: Operation): string {
     return categoriesById.value.get(operation.categoryId)?.name ?? MISSING_NAME;
 }
 
+function readAccountCurrency(operation: Operation): string {
+    return accountsById.value.get(operation.accountId)?.currency ?? RUBLE_CURRENCY;
+}
+
 function readAmountText(operation: Operation): string {
-    const currencyCode = accountsById.value.get(operation.accountId)?.currency ?? DEFAULT_CURRENCY;
+    const currencyCode = readAccountCurrency(operation);
 
     return formatOperationAmount(operation.kind, operation.amount, currencyCode);
 }
 
 function readRubAmountText(operation: Operation): string {
-    return formatOperationAmount(operation.kind, operation.amountRub, RUB_CURRENCY);
+    return formatOperationAmount(operation.kind, operation.amountRub, RUBLE_CURRENCY);
 }
 
-// Курс зафиксирован в самой операции: подсказка показывает, по какому курсу и на какую дату посчитаны рубли
+// Курс зафиксирован в самой операции: строка показывает, по какому курсу и на какую дату посчитаны рубли.
+// На широком экране она в подсказке и для диктора, в узкой вёрстке видна под счётом
 function describeFixedRate(operation: Operation): string {
     const rate = operation.exchangeRate;
 
@@ -77,9 +81,11 @@ function describeFixedRate(operation: Operation): string {
         return "";
     }
 
-    const currencyCode = accountsById.value.get(operation.accountId)?.currency ?? DEFAULT_CURRENCY;
+    const currencyCode = readAccountCurrency(operation);
+    const nominalText = groupThousands(String(rate.nominal));
+    const rubleSign = describeCurrency(RUBLE_CURRENCY);
 
-    return `Курс Банка России на ${rate.date}: ${rate.value}${NON_BREAKING_SPACE}₽ за ${rate.nominal}${NON_BREAKING_SPACE}${currencyCode}`;
+    return `Курс Банка России на ${rate.date}: ${rate.value}${NON_BREAKING_SPACE}${rubleSign} за ${nominalText}${NON_BREAKING_SPACE}${currencyCode}`;
 }
 
 function readAmountClass(operation: Operation): string {
@@ -193,6 +199,7 @@ function requestTransferRemoval(operation: Operation): void {
                         {{ data.date }}<span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
                     </span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
+                    <span v-if="data.exchangeRate" class="operations-table__details" aria-hidden="true">{{ describeFixedRate(data) }}</span>
                     <span v-if="data.note" class="operations-table__details operations-table__note-line" :title="data.note">{{ data.note }}</span>
                 </div>
             </template>
@@ -212,7 +219,7 @@ function requestTransferRemoval(operation: Operation): void {
             <template #body="{ data }">
                 <span :class="readAmountClass(data)">{{ readAmountText(data) }}</span>
                 <span v-if="data.exchangeRate" class="operations-table__rub money" :title="describeFixedRate(data)">
-                    ≈ {{ readRubAmountText(data) }}
+                    ≈ {{ readRubAmountText(data) }}<span class="visually-hidden">, {{ describeFixedRate(data) }}</span>
                 </span>
             </template>
         </Column>

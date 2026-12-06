@@ -24,7 +24,7 @@ def choose_request_id(request: HttpRequest) -> str:
     return str(uuid.uuid4())
 
 
-def read_request_id(request: HttpRequest) -> str:
+def ensure_request_id(request: HttpRequest) -> str:
     # Без промежуточного слоя, например при прямом вызове обработчика ошибок в тесте, номер выдаётся здесь
     if not hasattr(request, "request_id"):
         request.request_id = str(uuid.uuid4())

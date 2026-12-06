@@ -315,21 +315,24 @@ def sum_period_totals(user: User, date_from: date, date_to: date) -> dict[str, D
     # Операция в валюте входит своим рублёвым эквивалентом по зафиксированному курсу
     period_operations = Operation.objects.for_user(user).filter(date__gte=date_from, date__lte=date_to)
 
+    rub_amount = build_rub_amount()
+    zero_amount = build_zero_amount()
     income_filter = Q(kind=OperationKind.INCOME)
     expense_filter = Q(kind=OperationKind.EXPENSE)
-    income_sum = Coalesce(Sum(build_rub_amount(), filter=income_filter), build_zero_amount())
-    expense_sum = Coalesce(Sum(build_rub_amount(), filter=expense_filter), build_zero_amount())
+    income_sum = Coalesce(Sum(rub_amount, filter=income_filter), zero_amount)
+    expense_sum = Coalesce(Sum(rub_amount, filter=expense_filter), zero_amount)
 
     return period_operations.aggregate(income_total=income_sum, expense_total=expense_sum)
 
 
 def list_expenses_by_category(user: User, date_from: date, date_to: date) -> list[dict[str, object]]:
     period_expenses = Operation.objects.for_user(user).filter(kind=OperationKind.EXPENSE, date__gte=date_from, date__lte=date_to)
+    category_sum = Sum(build_rub_amount())
 
     category_totals = (
         period_expenses
         .values("category_id")
-        .annotate(amount=Sum(build_rub_amount()))
+        .annotate(amount=category_sum)
         .order_by("-amount", "category_id")
     )
 
@@ -345,7 +348,8 @@ def sum_exchange_difference(user: User, date_from: date, date_to: date) -> Decim
 
 
 def build_summary(user: User, date_from: date, date_to: date) -> dict[str, object]:
-    # Каждую цифру считает отдельный агрегатный запрос PostgreSQL: интерфейс ничего не складывает сам
+    # Доходы, расходы, категории и курсовую разницу считают агрегатные запросы PostgreSQL, а общий баланс складывается
+    # из остатков счетов, как на странице счетов. Интерфейс ничего не складывает сам
     period_totals = sum_period_totals(user, date_from, date_to)
     budget_month = first_day_of_month(date_to)
 

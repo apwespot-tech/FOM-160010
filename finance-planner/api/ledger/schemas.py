@@ -122,7 +122,7 @@ class AccountOut(Schema):
     currency: str
     initial_balance: MoneyOut
     balance: MoneyOut
-    # Остаток в рублях по последнему загруженному курсу и дата этого курса. У рублёвого счёта даты курса нет
+    # Остаток в рублях по последнему курсу с датой не позже «сегодня» владельца и дата этого курса. У рублёвого счёта даты курса нет
     balance_rub: MoneyOut
     rate_date: date | None
     is_archived: bool

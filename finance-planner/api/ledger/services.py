@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 
 from currencies.models import ExchangeRate
-from ledger.models import Account, Category, DEFAULT_CURRENCY, Operation, OperationKind, RecurringRule, Transfer
+from ledger.models import Account, Category, DEFAULT_CURRENCY, MONEY_LIMIT, Operation, OperationKind, RecurringRule, Transfer
 from users.models import User
 
 ACCOUNT_NOT_FOUND_MESSAGE = "Счёт не найден"
@@ -19,6 +19,7 @@ MISSING_RATE_MESSAGE = "Курса валюты счёта на эту дату 
 TRANSFER_SAME_ACCOUNT_MESSAGE = "Счёт зачисления совпадает со счётом списания"
 TRANSFER_AMOUNT_MISMATCH_MESSAGE = "При одной валюте сумма зачисления равна сумме списания"
 TRANSFER_AMOUNT_IN_REQUIRED_MESSAGE = "Для перевода между валютами укажите, сколько зачислено"
+TRANSFER_DIFFERENCE_TOO_LARGE_MESSAGE = "Курсовая разница вышла больше допустимой, проверьте обе суммы"
 
 FieldErrors = list[tuple[str, str]]
 
@@ -50,15 +51,29 @@ def raise_if_errors(field_errors: FieldErrors) -> None:
         raise LedgerRuleError(field_errors)
 
 
-def attach_rub_balances(accounts: list[Account]) -> list[Account]:
-    # Остаток счёта в валюте пересчитывается в рубли по последнему загруженному курсу, а дата курса идёт рядом с суммой.
+def find_balance_rates(currencies: set[str], on_date: date) -> dict[str, ExchangeRate]:
+    rates = ExchangeRate.objects.latest_by_currency(on_date).filter(currency__in=currencies)
+    rates_by_currency = {rate.currency: rate for rate in rates}
+    missing_currencies = currencies - set(rates_by_currency)
+
+    # Курса с датой не позже «сегодня» нет, если счёт открыли по курсу нового дня, а потом сменили пояс на западный, где этот
+    # день ещё не наступил. Тогда остаток пересчитывается по самому раннему курсу валюты, и его дата видна рядом с суммой
+    if missing_currencies:
+        earliest_rates = ExchangeRate.objects.filter(currency__in=missing_currencies).order_by("currency", "date").distinct("currency")
+        rates_by_currency.update((rate.currency, rate) for rate in earliest_rates)
+
+    return rates_by_currency
+
+
+def attach_rub_balances(accounts: list[Account], on_date: date) -> list[Account]:
+    # Остаток счёта в валюте пересчитывается в рубли по последнему курсу с датой не позже «сегодня» владельца, а дата курса
+    # идёт рядом с суммой: курс на завтра, загруженный заранее, в остаток раньше срока не попадает.
     # Курсы всех валют берутся одним запросом, у рублёвых счетов запроса нет вовсе
     foreign_currencies = {account.currency for account in accounts if account.currency != DEFAULT_CURRENCY}
     latest_rates = {}
 
     if foreign_currencies:
-        rates = ExchangeRate.objects.latest_by_currency().filter(currency__in=foreign_currencies)
-        latest_rates = {rate.currency: rate for rate in rates}
+        latest_rates = find_balance_rates(foreign_currencies, on_date)
 
     # Курс есть у каждого счёта в валюте: без курса такой счёт не открывается, а строки курсов не удаляются
     for account in accounts:
@@ -78,12 +93,12 @@ def sum_rub_balances(accounts: list[Account]) -> Decimal:
 def list_accounts_with_balances(user: User) -> list[Account]:
     accounts = list(Account.objects.for_user(user).with_balance().order_by("id"))
 
-    return attach_rub_balances(accounts)
+    return attach_rub_balances(accounts, user.get_today())
 
 
-def read_account_with_balance(user_id: int, account_id: int) -> Account:
-    account = Account.objects.filter(user_id=user_id).with_balance().get(id=account_id)
-    attach_rub_balances([account])
+def read_account_with_balance(user: User, account_id: int) -> Account:
+    account = Account.objects.for_user(user).with_balance().get(id=account_id)
+    attach_rub_balances([account], user.get_today())
 
     return account
 
@@ -93,8 +108,8 @@ def has_rate_until(currency: str, last_date: date) -> bool:
 
 
 def create_account(user: User, name: str, kind: str, currency: str, initial_balance: Decimal) -> Account:
-    # Счёт в валюте открывается, только если по ней уже есть курс: тогда операции и правила этого счёта всегда находят курс
-    # на свою дату, а остаток пересчитывается в рубли
+    # Счёт в валюте открывается, только если по ней уже есть курс: тогда остаток сразу пересчитывается в рубли, а операции
+    # и правила с датой не раньше этого курса находят курс на свою дату
     is_foreign = currency != DEFAULT_CURRENCY
 
     if is_foreign and not has_rate_until(currency, user.get_today()):
@@ -102,10 +117,10 @@ def create_account(user: User, name: str, kind: str, currency: str, initial_bala
 
     account = Account.objects.create(user=user, name=name, kind=kind, currency=currency, initial_balance=initial_balance)
 
-    return read_account_with_balance(user.id, account.id)
+    return read_account_with_balance(user, account.id)
 
 
-def update_account(account: Account, changes: dict[str, object]) -> Account:
+def update_account(user: User, account: Account, changes: dict[str, object]) -> Account:
     is_archiving = changes.get("is_archived") is True and not account.is_archived
 
     for field_name, value in changes.items():
@@ -120,7 +135,7 @@ def update_account(account: Account, changes: dict[str, object]) -> Account:
         if is_archiving:
             RecurringRule.objects.filter(account=account, is_active=True).update(is_active=False)
 
-    return read_account_with_balance(account.user_id, account.id)
+    return read_account_with_balance(user, account.id)
 
 
 def delete_account(account: Account) -> None:
@@ -441,6 +456,11 @@ def transfer_money(
         out_rate = find_fixed_rate(from_account.currency, transfer_date)
         in_rate = find_fixed_rate(to_account.currency, transfer_date)
         exchange_difference = compute_exchange_difference(amount_out, out_rate, received_amount, in_rate)
+
+        # Каждая сумма укладывается в двенадцать цифр в своей валюте, а разница в рублях может выйти больше и не поместиться
+        # в поле перевода. Такой перевод отклоняется ошибкой у суммы зачисления, а не ошибкой базы
+        if abs(exchange_difference) >= MONEY_LIMIT:
+            raise LedgerRuleError([("amount_in", TRANSFER_DIFFERENCE_TOO_LARGE_MESSAGE)])
 
         # Владелец берётся из проверенного счёта
         transfer = Transfer.objects.create(

@@ -13,9 +13,11 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useRuleMutations } from "../composables/useRules";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, Category, CategoryKind } from "../types/ledger";
 import type { RecurringRule, RecurringRuleValues, RuleFrequency } from "../types/recurring";
+import { describeAccountChoice } from "../utils/accountOptions";
+import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
@@ -117,6 +119,7 @@ const dayHint = computed(() => (form.frequency === "monthly" ? MONTH_DAY_HINT : 
 const minEndDate = computed(() => readStartDate() ?? undefined);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { hasHint: true, isRequired: true }));
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
+const amountLabel = computed(() => buildAmountLabel(readSelectedCurrency()));
 const accountPassThrough = computed(() => ({ label: describeInput(ACCOUNT_INPUT_ID, "account_id", { isRequired: true }) }));
 const categoryPassThrough = computed(() => ({ label: describeInput(CATEGORY_INPUT_ID, "category_id", { isRequired: true }) }));
 const dayPassThrough = computed(() => ({ label: describeInput(DAY_INPUT_ID, "day", { hasHint: dayHint.value !== undefined, isRequired: true }) }));
@@ -167,7 +170,7 @@ const accountOptions = computed<SelectOption[]>(() => {
         return isCurrent || (!account.isArchived && hasSameCurrency);
     });
 
-    return suitableAccounts.map((account) => ({ value: account.id, label: describeAccount(account) }));
+    return suitableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
 const categoryOptions = computed<SelectOption[]>(() => {
@@ -214,12 +217,11 @@ function readDefaultDay(frequency: RuleFrequency): number {
     return frequency === "monthly" ? today.getDate() : readIsoWeekDay(today);
 }
 
-function describeAccount(account: Account): string {
-    if (account.isArchived) {
-        return `${account.name} (в архиве)`;
-    }
+// Сумма правила записывается в валюте счёта, поэтому подпись поля следует за выбранным счётом
+function readSelectedCurrency(): string | null {
+    const selectedAccount = props.accounts.find((account) => account.id === form.accountId);
 
-    return account.name;
+    return selectedAccount?.currency ?? null;
 }
 
 function chooseDefaultAccountId(): number | null {
@@ -373,7 +375,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 
@@ -493,7 +495,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
-            <FormField label="Сумма, ₽" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
+            <FormField :label="amountLabel" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
                 <InputText
                     :id="AMOUNT_INPUT_ID"
                     v-model="form.amount"

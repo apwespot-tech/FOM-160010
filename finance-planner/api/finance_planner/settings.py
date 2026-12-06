@@ -33,16 +33,21 @@ def read_flag(name: str, default: bool) -> bool:
     return value in TRUE_VALUES
 
 
-def read_integer(name: str, default: int) -> int:
+def read_integer(name: str, default: int, minimum: int) -> int:
     value = os.environ.get(name, "").strip()
 
     if not value:
         return default
 
     try:
-        return int(value)
+        number = int(value)
     except ValueError as error:
         raise ImproperlyConfigured(f"Переменная окружения {name} должна быть целым числом") from error
+
+    if number < minimum:
+        raise ImproperlyConfigured(f"Переменная окружения {name} должна быть не меньше {minimum}")
+
+    return number
 
 
 def read_list(name: str, default: str) -> list[str]:
@@ -87,8 +92,10 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
-# Перед Django всегда один прокси: Vite в окружении разработки и Caddy в production. Ограничитель попыток входа берёт адрес
-# клиента из последнего значения X-Forwarded-For, которое добавил этот прокси, а подставленные клиентом значения пропускает
+# Браузер приходит к Django через один прокси: Vite в окружении разработки и Caddy в production. Ограничитель попыток берёт
+# адрес клиента из последнего значения X-Forwarded-For, которое дописал этот прокси, а значения от клиента пропускает.
+# Порт 8000 окружения разработки открыт только на 127.0.0.1: запрос мимо прокси может подставить свой адрес лишь с этой
+# же машины. В production порт API наружу не открыт
 NINJA_NUM_PROXIES = 1
 
 # Вне режима отладки куки уходят только по HTTPS, а браузер запоминает, что сайт открывается только по HTTPS.
@@ -96,10 +103,11 @@ NINJA_NUM_PROXIES = 1
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = read_integer("DJANGO_SECURE_HSTS_SECONDS", default=31536000)
+    SECURE_HSTS_SECONDS = read_integer("DJANGO_SECURE_HSTS_SECONDS", default=31536000, minimum=0)
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_SSL_REDIRECT = read_flag("DJANGO_SECURE_SSL_REDIRECT", default=True)
-    # HTTPS принимает обратный прокси и сообщает об этом заголовком. Проверка здоровья контейнера идёт по HTTP внутри сети
+    # HTTPS принимает обратный прокси и сообщает об этом заголовком. Caddy ставит заголовок сам и значение клиента не передаёт.
+    # Проверка здоровья контейнера идёт по HTTP внутри сети
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
 

@@ -15,15 +15,16 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useOperationMutations } from "../composables/useOperations";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, Category, CategoryKind, Operation, OperationValues } from "../types/ledger";
+import { describeAccountChoice } from "../utils/accountOptions";
+import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS, isCategoryKind } from "../utils/ledgerLabels";
-import { ROUBLE_CURRENCY } from "../utils/currencies";
-import { describeCurrency, isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface OperationForm {
     kind: CategoryKind;
@@ -97,7 +98,7 @@ const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
 const noteDescription = computed(() => describeInput(NOTE_INPUT_ID, "note"));
 const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
-const amountLabel = computed(() => `Сумма, ${describeCurrency(readSelectedCurrency())}`);
+const amountLabel = computed(() => buildAmountLabel(readSelectedCurrency()));
 
 // Поля выбора и календарь PrimeVue передают связи с подсказкой и ошибкой своему фокусируемому элементу через pass-through.
 // При правке первым идёт счёт, поэтому фокус при открытии ставится на него
@@ -112,10 +113,10 @@ const datePassThrough = computed(() => ({ pcInputText: { root: describeInput(DAT
 // поэтому при правке предлагаются только счета в той же валюте
 const accountOptions = computed<SelectOption[]>(() => {
     const currentAccountId = props.operation?.accountId ?? null;
-    const currentCurrency = currentAccountId === null ? null : accountsById.value.get(currentAccountId)?.currency;
+    const currentCurrency = currentAccountId === null ? null : (accountsById.value.get(currentAccountId)?.currency ?? null);
     const selectableAccounts = props.accounts.filter((account) => isSelectableAccount(account, currentAccountId, currentCurrency));
 
-    return selectableAccounts.map((account) => ({ value: account.id, label: describeAccount(account) }));
+    return selectableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
 const categoryOptions = computed<SelectOption[]>(() => {
@@ -124,30 +125,22 @@ const categoryOptions = computed<SelectOption[]>(() => {
     return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
 });
 
-function isSelectableAccount(account: Account, currentAccountId: number | null, currentCurrency: string | null | undefined): boolean {
+function isSelectableAccount(account: Account, currentAccountId: number | null, currentCurrency: string | null): boolean {
     if (account.id === currentAccountId) {
         return true;
     }
 
-    const hasSuitableCurrency = currentCurrency === null || currentCurrency === undefined || account.currency === currentCurrency;
+    const hasSuitableCurrency = currentCurrency === null || account.currency === currentCurrency;
 
     return !account.isArchived && hasSuitableCurrency;
 }
 
-function readSelectedCurrency(): string {
+function readSelectedCurrency(): string | null {
     if (form.accountId === null) {
-        return ROUBLE_CURRENCY;
+        return null;
     }
 
-    return accountsById.value.get(form.accountId)?.currency ?? ROUBLE_CURRENCY;
-}
-
-function describeAccount(account: Account): string {
-    if (account.isArchived) {
-        return `${account.name} (в архиве)`;
-    }
-
-    return account.name;
+    return accountsById.value.get(form.accountId)?.currency ?? null;
 }
 
 function chooseDefaultAccountId(): number | null {
@@ -280,7 +273,7 @@ function showSaveError(error: unknown): void {
         return;
     }
 
-    formError.value = describeError(error);
+    formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
 }
 
 async function saveOperation(values: OperationValues): Promise<void> {

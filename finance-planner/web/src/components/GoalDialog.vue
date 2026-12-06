@@ -12,10 +12,11 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useGoalMutations } from "../composables/useGoals";
 import { useNotifier } from "../composables/useNotifier";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account } from "../types/ledger";
 import type { Goal, GoalValues } from "../types/planning";
 import { describeAccountWithBalance } from "../utils/accountOptions";
+import { RUBLE_CURRENCY } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
@@ -35,7 +36,6 @@ const NAME_MAX_LENGTH = 100;
 // Выбор PrimeVue не показывает подпись у варианта со значением null, поэтому «без счёта» записан нулём: id счёта не бывает нулём
 const NO_ACCOUNT = 0;
 const DEFAULT_SAVED_AMOUNT = "0.00";
-const RUBLE_CURRENCY = "RUB";
 const NAME_INPUT_ID = "goal-name";
 const TARGET_INPUT_ID = "goal-target";
 const DEADLINE_INPUT_ID = "goal-deadline";
@@ -230,7 +230,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 

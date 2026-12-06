@@ -20,6 +20,15 @@ def read_daily_fixture(name: str) -> cbr_client.DailyRates:
     return cbr_client.parse_daily_rates(content)
 
 
+def answer_like_the_bank(on_date: date) -> cbr_client.DailyRates:
+    # Так Банк России отвечает в пятницу после того, как установил курсы на субботу: на пятницу и раньше пятничные курсы,
+    # на субботу и любой следующий день последние, субботние
+    if on_date <= FRIDAY:
+        return read_daily_fixture(FRIDAY_RESPONSE)
+
+    return read_daily_fixture(SATURDAY_RESPONSE)
+
+
 def read_usd_history() -> list[cbr_client.ParsedRate]:
     content = (FIXTURES / USD_HISTORY_RESPONSE).read_bytes()
 

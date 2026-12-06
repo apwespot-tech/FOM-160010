@@ -3,7 +3,7 @@ import { requestJson } from "./apiClient";
 
 const EXCHANGE_RATES_ENDPOINT = "/api/exchange-rates";
 
-// Без даты API отдаёт последний загруженный курс каждой валюты: этого хватает и списку валют, и подписи к курсу
+// Без даты API отдаёт курс каждой валюты на сегодня пользователя: по этому списку форма счёта предлагает валюты
 export async function fetchExchangeRates(): Promise<ExchangeRate[]> {
     const body = await requestJson<ExchangeRateListBody>(EXCHANGE_RATES_ENDPOINT);
 

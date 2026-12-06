@@ -1,5 +1,6 @@
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import zoneinfo
 
 from django.db import transaction
 from django.db.models import Max
@@ -7,9 +8,12 @@ from django.utils import timezone
 
 from currencies import cbr_client
 from currencies.cbr_client import ParsedRate
-from currencies.models import ExchangeRate
+from currencies.models import DailyRatesCheck, ExchangeRate
+from users.models import find_earliest_today, find_latest_today
 
 ONE_DAY = timedelta(days=1)
+# Банк России устанавливает курсы по московскому календарю: курсы на день публикуются накануне, обычно во второй половине дня
+MOSCOW_TIME_ZONE = zoneinfo.ZoneInfo("Europe/Moscow")
 
 
 class UnknownCurrencyError(Exception):
@@ -33,7 +37,8 @@ def save_rates(rates: list[ParsedRate]) -> int:
     ]
 
     # Сеть и разбор остались до транзакции: в ней только запись готовых строк, и соединение с базой не ждёт ответа источника.
-    # ignore_conflicts страхует от параллельной загрузки тех же курсов
+    # ignore_conflicts страхует от параллельной загрузки тех же курсов. Тогда счётчик может включить строки, которые
+    # одновременно записала другая загрузка: он показывает, сколько строк было новыми на момент проверки
     with transaction.atomic():
         ExchangeRate.objects.bulk_create(new_rates, ignore_conflicts=True)
 
@@ -46,21 +51,36 @@ def load_daily_rates(on_date: date) -> int:
     return save_rates(daily_rates.rates)
 
 
-def find_first_missing_date(today: date) -> date:
-    last_saved_date = ExchangeRate.objects.aggregate(last_date=Max("date"))["last_date"]
+def find_first_unchecked_date(earliest_today: date) -> date:
+    last_checked_date = DailyRatesCheck.objects.aggregate(last_date=Max("date"))["last_date"]
 
-    # В пустую базу ложатся только сегодняшние курсы, историю за прошлые месяцы загружает команда по двум датам
-    if last_saved_date is None:
-        return today
+    # Без отметок загрузка начинается с самого раннего «сегодня» среди поясов, историю за прошлые месяцы загружает команда
+    if last_checked_date is None:
+        return earliest_today
 
-    return last_saved_date + ONE_DAY
+    return last_checked_date + ONE_DAY
 
 
-def load_missing_rates(today: date | None = None, should_stop: Callable[[], bool] | None = None) -> int:
-    # Загрузка добирает каждый день от последней сохранённой даты до сегодняшней, поэтому после простоя пропущенные курсы
-    # восстанавливаются. На выходной Банк России отдаёт субботние курсы, и уже сохранённые строки просто пропускаются
-    load_until = today if today is not None else timezone.localdate()
-    request_date = find_first_missing_date(load_until)
+def is_day_settled(request_date: date, rates_date: date, moscow_today: date) -> bool:
+    # День закрыт, если пришли курсы именно на него или если он в Москве уже наступил. Во втором случае своих курсов у дня
+    # не будет: на выходной и праздник действуют последние установленные курсы, и спрашивать о нём снова не нужно
+    return rates_date == request_date or request_date <= moscow_today
+
+
+def mark_day_checked(checked_date: date) -> None:
+    DailyRatesCheck.objects.bulk_create([DailyRatesCheck(date=checked_date)], ignore_conflicts=True)
+
+
+def load_missing_rates(should_stop: Callable[[], bool] | None = None, now: datetime | None = None) -> int:
+    # Загрузка идёт от первого незакрытого дня до самого позднего «сегодня» среди поясов. Курсы на завтра банк публикует днём,
+    # поэтому операции нового дня, в том числе операции правил сразу после полуночи владельца, находят уже загруженный курс.
+    # Отметки о закрытых днях ставит только эта загрузка: история одной валюты и демонстрационные данные начало не сдвигают,
+    # и пропущенные дни других валют догружаются
+    current_time = now if now is not None else timezone.now()
+    moscow_today = current_time.astimezone(MOSCOW_TIME_ZONE).date()
+    earliest_today = find_earliest_today(current_time)
+    load_until = find_latest_today(current_time)
+    request_date = find_first_unchecked_date(earliest_today)
     saved_count = 0
 
     while request_date <= load_until:
@@ -68,7 +88,15 @@ def load_missing_rates(today: date | None = None, should_stop: Callable[[], bool
         if should_stop is not None and should_stop():
             break
 
-        saved_count += load_daily_rates(request_date)
+        daily_rates = cbr_client.fetch_daily_rates(request_date)
+        saved_count += save_rates(daily_rates.rates)
+
+        # Курсы на день, который в Москве ещё не наступил, банк может установить позже. Такой день проверится снова
+        # при следующем прогоне, а у следующих за ним дней своих курсов тем более ещё нет
+        if not is_day_settled(request_date, daily_rates.date, moscow_today):
+            break
+
+        mark_day_checked(request_date)
         request_date += ONE_DAY
 
     return saved_count

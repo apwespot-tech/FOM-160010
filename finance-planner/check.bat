@@ -22,7 +22,8 @@ docker compose run --rm --no-deps api python manage.py makemigrations --check --
 if errorlevel 1 goto failed
 
 echo [5/7] pytest
-docker compose run --rm --no-deps api pytest -q
+rem Own database name: a parallel "docker compose exec api pytest" keeps its own test database.
+docker compose run --rm --no-deps -e POSTGRES_DB=check api pytest -q
 if errorlevel 1 goto failed
 
 echo [6/7] ESLint and Vitest

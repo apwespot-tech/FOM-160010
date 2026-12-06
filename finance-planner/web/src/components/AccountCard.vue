@@ -4,11 +4,9 @@ import { computed, toRef } from "vue";
 
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Account } from "../types/ledger";
-import { isForeignCurrency, ROUBLE_CURRENCY } from "../utils/currencies";
+import { isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
 import { ACCOUNT_KIND_LABELS } from "../utils/ledgerLabels";
 import { formatMoney } from "../utils/money";
-
-const MISSING_RATE_DATE = "нет данных";
 
 const props = defineProps<{
     account: Account;
@@ -24,13 +22,9 @@ const kindLabel = computed(() => ACCOUNT_KIND_LABELS[props.account.kind]);
 const balanceText = computed(() => formatMoney(props.account.balance, props.account.currency));
 const initialBalanceText = computed(() => formatMoney(props.account.initialBalance, props.account.currency));
 const isForeign = computed(() => isForeignCurrency(props.account.currency));
-const rubBalanceText = computed(() => formatMoney(props.account.balanceRub, ROUBLE_CURRENCY));
-// Рядом с рублёвым эквивалентом стоит дата курса: без неё сумма читалась бы как точная на сегодня
-const rateDateText = computed(() => {
-    const rateDate = props.account.rateDate ?? MISSING_RATE_DATE;
-
-    return `по курсу Банка России на ${rateDate}`;
-});
+const rubBalanceText = computed(() => formatMoney(props.account.balanceRub, RUBLE_CURRENCY));
+// Рядом с рублёвым эквивалентом стоит дата курса: без неё сумма читалась бы как точная на сегодня. Без курса эквивалента нет
+const hasRate = computed(() => props.account.rateDate !== null);
 const editLabel = computed(() => `Изменить счёт «${props.account.name}»`);
 const removeLabel = computed(() => `Удалить счёт «${props.account.name}»`);
 const cardClasses = computed(() => ({ "account-card--archived": props.account.isArchived }));
@@ -54,10 +48,11 @@ function requestRemoval(): void {
         </header>
 
         <p class="account-card__balance money">{{ balanceText }}</p>
-        <p v-if="isForeign" class="account-card__rub">
-            <span class="money">≈ {{ rubBalanceText }}</span>
-            <span>{{ rateDateText }}</span>
+        <p v-if="isForeign && hasRate" class="account-card__rub">
+            <span class="money">≈&#xA0;{{ rubBalanceText }}</span>
+            <span>по курсу Банка России на <span class="account-card__rate-date">{{ account.rateDate }}</span></span>
         </p>
+        <p v-else-if="isForeign" class="account-card__rub">Курс Банка России ещё не загружен</p>
         <p class="account-card__meta">
             <span>Начальный остаток</span>
             <span class="money">{{ initialBalanceText }}</span>
@@ -133,6 +128,11 @@ function requestRemoval(): void {
     margin-top: -0.5rem;
     color: var(--color-text-secondary);
     font-size: 0.875rem;
+}
+
+/* Дата курса не разрывается по дефису на узком экране */
+.account-card__rate-date {
+    white-space: nowrap;
 }
 
 .account-card__meta {

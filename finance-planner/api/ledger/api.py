@@ -90,7 +90,7 @@ def create_account(request: HttpRequest, payload: AccountCreateInput) -> Status[
 def read_account(request: HttpRequest, account_id: int) -> Account:
     accounts = Account.objects.for_user(request.user).with_balance()
     account = get_object_or_404(accounts, id=account_id)
-    services.attach_rub_balances([account])
+    services.attach_rub_balances([account], request.user.get_today())
 
     return account
 
@@ -100,7 +100,7 @@ def update_account(request: HttpRequest, account_id: int, payload: AccountUpdate
     account = get_object_or_404(Account.objects.for_user(request.user), id=account_id)
     changes = payload.model_dump(exclude_unset=True)
 
-    return services.update_account(account, changes)
+    return services.update_account(request.user, account, changes)
 
 
 @accounts_router.delete("/{account_id}", response={204: None}, summary="Удалить счёт без ссылок")

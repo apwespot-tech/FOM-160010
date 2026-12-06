@@ -1,18 +1,17 @@
 from datetime import date
-import re
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from currencies.cbr_client import RateFormatError, RateSourceError
 from currencies.services import load_daily_rates, load_missing_rates, load_rate_history, UnknownCurrencyError
+from users.schemas import DATE_PATTERN
 
-COMMAND_DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 PERIOD_DATE_COUNT = 2
 
 
 def parse_command_date(text: str) -> date:
-    if COMMAND_DATE_PATTERN.fullmatch(text) is None:
-        raise CommandError(f"Дата {text!r} записывается в виде ГГГГ-ММ-ДД")
+    if DATE_PATTERN.fullmatch(text) is None:
+        raise CommandError(f"Дата «{text}» записывается в виде ГГГГ-ММ-ДД")
 
     try:
         return date.fromisoformat(text)
@@ -21,7 +20,7 @@ def parse_command_date(text: str) -> date:
 
 
 class Command(BaseCommand):
-    help = "Загружает курсы Банка России: без дат добирает дни до сегодняшнего, с одной датой берёт курсы на день, с двумя историю"
+    help = "Загружает курсы Банка России: без дат догружает пропущенные дни и курсы на завтра, с одной датой берёт курсы на день, с двумя историю"
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("dates", nargs="*", metavar="ДАТА", help="День или начало и конец периода в виде ГГГГ-ММ-ДД")
@@ -62,7 +61,7 @@ class Command(BaseCommand):
         try:
             saved_count = self.load(dates, currencies)
         except (RateSourceError, RateFormatError) as error:
-            raise CommandError(f"Курсы не загружены, сохранённые остались прежними: {error}") from error
+            raise CommandError(f"Курсы загружены не полностью, сохранённые до ошибки остались: {error}") from error
         except UnknownCurrencyError as error:
             currency_list = ", ".join(error.currencies)
 

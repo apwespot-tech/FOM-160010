@@ -8,7 +8,7 @@ from django.http.multipartparser import MultiPartParserError
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, HttpError, Throttled, ValidationError
 
-from finance_planner.middleware import read_request_id
+from finance_planner.middleware import ensure_request_id
 from ledger.services import AccountInUseError, CategoryInUseError, CommonCategoryError, LedgerRuleError, TransferOperationError
 from planning.services import PlanningRuleError
 from recurring.services import RecurringRuleError, RuleAccountArchivedError, RuleNotFoundError
@@ -109,7 +109,7 @@ def handle_rule_error(request: HttpRequest, error: RuleError, api: NinjaAPI) -> 
 def handle_unexpected_error(request: HttpRequest, error: Exception, api: NinjaAPI) -> HttpResponse:
     logger.error("Необработанная ошибка в запросе %s %s", request.method, request.path, exc_info=error)
     # Подробностей в ответе нет, а номер запроса связывает его с трассировкой в журнале: его пользователь и называет при сбое
-    body = {"code": "internal_error", "detail": ERROR_DETAILS["internal_error"], "request_id": read_request_id(request)}
+    body = {"code": "internal_error", "detail": ERROR_DETAILS["internal_error"], "request_id": ensure_request_id(request)}
 
     return api.create_response(request, body, status=HTTPStatus.INTERNAL_SERVER_ERROR)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Account } from "../types/ledger";
-import { describeAccountWithBalance, listActiveAccountOptions } from "./accountOptions";
+import { describeAccountChoice, describeAccountWithBalance, listActiveAccountOptions } from "./accountOptions";
 import { NON_BREAKING_SPACE } from "./money";
 
 function buildAccount(id: number, name: string, isArchived: boolean = false): Account {
@@ -24,6 +24,16 @@ const ACCOUNTS = [buildAccount(1, "Карта"), buildAccount(2, "Копилка
 describe("describeAccountWithBalance", () => {
     it("adds the formatted balance to the name", () => {
         expect(describeAccountWithBalance(ACCOUNTS[0])).toBe(`Карта, 15${NON_BREAKING_SPACE}000.50${NON_BREAKING_SPACE}₽`);
+    });
+});
+
+describe("describeAccountChoice", () => {
+    it("names the currency of a foreign account and marks the archive", () => {
+        const dollarAccount = { ...buildAccount(4, "Доллары", true), currency: "USD" };
+
+        expect(describeAccountChoice(ACCOUNTS[0])).toBe("Карта");
+        expect(describeAccountChoice(ACCOUNTS[2])).toBe("Старая карта (в архиве)");
+        expect(describeAccountChoice(dollarAccount)).toBe("Доллары (USD, в архиве)");
     });
 });
 

@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from ninja import Router, Status
 from ninja.errors import ValidationError
 
-from ledger.schemas import PERIOD_ORDER_MESSAGE, PlannerDate
+from ledger.schemas import PERIOD_ORDER_MESSAGE
 from planning import services
 from planning.models import Budget, Goal
 from planning.months import first_day_of_month
@@ -23,6 +23,7 @@ from planning.schemas import (
     PlannerMonth,
     SummaryOut,
 )
+from users.schemas import PlannerDate
 
 PERIOD_PAIR_MESSAGE = "Начало и конец периода передаются вместе"
 

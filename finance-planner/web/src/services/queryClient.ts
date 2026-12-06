@@ -1,10 +1,9 @@
 import { MutationCache, QueryClient } from "@tanstack/vue-query";
 
-import { ApiError } from "./apiClient";
+import { ApiError, FIRST_SERVER_ERROR_STATUS } from "./apiClient";
 
 const MAX_QUERY_RETRIES = 1;
 const QUERY_STALE_TIME_MS = 30000;
-const FIRST_SERVER_ERROR_STATUS = 500;
 
 function shouldRetryQuery(failureCount: number, error: Error): boolean {
     // Ответ 4xx повтор не исправит, повторяется только сбой сети или сервера

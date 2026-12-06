@@ -56,16 +56,19 @@ def test_scheduler_loads_rates_then_applies_rules_and_stops_on_request(monkeypat
     assert load_missing_rates.call_args.kwargs == {"should_stop": scheduler.should_stop}
     assert apply_rules.call_args.kwargs == {"should_stop": scheduler.should_stop}
     assert quiet_database.close_all.call_count == 2
-    assert scheduler.rates_wait_seconds == scheduler_module.RATES_INTERVAL_SECONDS
     assert scheduler.is_stop_requested
 
 
 @pytest.mark.parametrize(
     ("error", "log_method"),
-    [(RateSourceError("Банк России не ответил"), "warning"), (RateFormatError("Неожиданный курс"), "error")],
-    ids=["bank-unavailable", "unexpected-answer"],
+    [
+        (RateSourceError("Банк России не ответил"), "warning"),
+        (RateFormatError("Неожиданный курс"), "error"),
+        (RuntimeError("база недоступна"), "exception"),
+    ],
+    ids=["bank-unavailable", "unexpected-answer", "unexpected-error"],
 )
-def test_failed_rates_load_is_retried_in_an_hour_and_rules_still_run(
+def test_failed_rates_load_is_logged_and_rules_still_run(
     monkeypatch: pytest.MonkeyPatch,
     quiet_database: mock.Mock,
     error: Exception,
@@ -87,7 +90,6 @@ def test_failed_rates_load_is_retried_in_an_hour_and_rules_still_run(
 
     assert getattr(logger, log_method).call_count == 1
     assert apply_rules.call_count == 1
-    assert scheduler.rates_wait_seconds == scheduler_module.RATES_RETRY_SECONDS
 
 
 @pytest.mark.usefixtures("quiet_database", "no_rates")
@@ -127,19 +129,34 @@ def test_rules_run_waits_for_its_interval(monkeypatch: pytest.MonkeyPatch) -> No
     assert scheduler.is_rules_run_due() is True
 
 
-def test_rates_run_waits_a_day_after_success(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rates_check_waits_for_its_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Интервал один и после удачной проверки, и после отказа банка: следующая проверка через час
+    interval_seconds = scheduler_module.RATES_INTERVAL_SECONDS
     scheduler = Scheduler()
     monkeypatch.setattr(scheduler_module.time, "monotonic", mock.Mock(return_value=100000.0))
 
     assert scheduler.is_rates_run_due() is True
 
-    scheduler.last_rates_run_at = 100000.0 - 86399
+    scheduler.last_rates_run_at = 100000.0 - (interval_seconds - 1)
 
     assert scheduler.is_rates_run_due() is False
 
-    scheduler.last_rates_run_at = 100000.0 - 86400
+    scheduler.last_rates_run_at = 100000.0 - interval_seconds
 
     assert scheduler.is_rates_run_due() is True
+
+
+@pytest.mark.usefixtures("quiet_database")
+@pytest.mark.parametrize(("saved_count", "info_count"), [(0, 0), (54, 1)], ids=["nothing-new", "new-rates"])
+def test_rates_check_is_logged_only_when_it_saves_rates(monkeypatch: pytest.MonkeyPatch, saved_count: int, info_count: int) -> None:
+    # Часовая проверка без новых курсов идёт молча, иначе журнал заполнился бы одинаковыми строками
+    scheduler = Scheduler()
+    logger = mock.Mock()
+    monkeypatch.setattr(scheduler_module, "load_missing_rates", mock.Mock(return_value=saved_count))
+    monkeypatch.setattr(scheduler_module, "logger", logger)
+    scheduler.run_rates()
+
+    assert logger.info.call_count == info_count
 
 
 def test_signal_handlers_stop_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:

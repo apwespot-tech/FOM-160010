@@ -3,6 +3,7 @@ from http import HTTPStatus
 from django.test import Client
 import pytest
 
+from currencies.models import ExchangeRate
 from currencies.tests.factories import make_rate, SATURDAY
 
 pytestmark = pytest.mark.django_db
@@ -39,4 +40,4 @@ def test_admin_cannot_delete_rates(admin_client: Client) -> None:
     response = admin_client.post(f"{RATES_ADMIN_URL}{rate.id}/delete/", {"post": "yes"})
 
     assert response.status_code == HTTPStatus.FORBIDDEN
-    assert rate.__class__.objects.filter(id=rate.id).exists()
+    assert ExchangeRate.objects.filter(id=rate.id).exists()

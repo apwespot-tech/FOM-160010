@@ -9,8 +9,8 @@ from django.test.utils import CaptureQueriesContext
 import pytest
 
 from currencies.models import ExchangeRate
-from ledger.models import Category, RecurringRule
-from ledger.tests.factories import make_account, make_operation, make_transfer
+from ledger.models import Account, Category, Operation, RecurringRule
+from ledger.tests.factories import DEFAULT_OPERATION_DATE, make_account, make_operation, make_transfer
 from planning.models import Budget, Goal
 from users.models import User
 
@@ -23,6 +23,7 @@ NOVEMBER = date(2026, 11, 1)
 GOAL_DEADLINE = date(2027, 6, 1)
 RULE_START = date(2026, 12, 1)
 RATE_CURRENCIES = "AUD BYN CAD CHF CNY CZK DKK EUR GBP HKD INR JPY KZT NOK PLN SEK SGD TRY USD ZAR".split()
+DOLLAR_RATE_DATE = date(2026, 11, 14)
 
 RecordSeeder = Callable[[User, range], None]
 RowCounter = Callable[[dict[str, object]], int]
@@ -36,20 +37,56 @@ def make_own_expense_category(user: User, number: int) -> Category:
     return Category.objects.create(user=user, name=f"Расход {number}", kind="expense")
 
 
+def find_dollar_rate() -> ExchangeRate:
+    rate_values = {"nominal": 1, "value": Decimal("81.0000")}
+    rate, _ = ExchangeRate.objects.get_or_create(currency="USD", date=DOLLAR_RATE_DATE, defaults=rate_values)
+
+    return rate
+
+
+def make_dollar_account(user: User, name: str) -> Account:
+    return Account.objects.create(user=user, name=name, kind="cash", currency="USD", initial_balance=Decimal("100.00"))
+
+
+def make_dollar_operation(account: Account, category: Category) -> Operation:
+    return Operation.objects.create(
+        user=account.user,
+        account=account,
+        category=category,
+        kind=category.kind,
+        amount=Decimal("10.00"),
+        date=DEFAULT_OPERATION_DATE,
+        exchange_rate=find_dollar_rate(),
+    )
+
+
+def is_dollar_record(number: int) -> bool:
+    # Чётные записи в долларах: так валютная ветка есть уже в первой партии, и курс нужен с первого запроса
+    return number % 2 == 0
+
+
 def seed_accounts(user: User, numbers: range) -> None:
     groceries = find_groceries()
 
     for number in numbers:
-        account = make_account(user, name=f"Счёт {number}", initial_balance="1000.00")
-        make_operation(account, groceries)
+        if is_dollar_record(number):
+            account = make_dollar_account(user, f"Доллары {number}")
+            make_dollar_operation(account, groceries)
+        else:
+            account = make_account(user, name=f"Счёт {number}", initial_balance="1000.00")
+            make_operation(account, groceries)
 
 
 def seed_operations(user: User, numbers: range) -> None:
-    account = user.accounts.first() or make_account(user)
+    rouble_account = user.accounts.filter(currency="RUB").first() or make_account(user)
+    dollar_account = user.accounts.filter(currency="USD").first() or make_dollar_account(user, "Доллары")
     groceries = find_groceries()
 
-    for _ in numbers:
-        make_operation(account, groceries)
+    for number in numbers:
+        if is_dollar_record(number):
+            make_dollar_operation(dollar_account, groceries)
+        else:
+            make_operation(rouble_account, groceries)
 
 
 def seed_transfers(user: User, numbers: range) -> None:
@@ -60,7 +97,7 @@ def seed_transfers(user: User, numbers: range) -> None:
 
 
 def seed_budgets(user: User, numbers: range) -> None:
-    account = user.accounts.first() or make_account(user)
+    account = user.accounts.filter(currency="RUB").first() or make_account(user)
 
     for number in numbers:
         category = make_own_expense_category(user, number)
@@ -75,7 +112,7 @@ def seed_goals(user: User, numbers: range) -> None:
 
 
 def seed_rules(user: User, numbers: range) -> None:
-    account = user.accounts.first() or make_account(user)
+    account = user.accounts.filter(currency="RUB").first() or make_account(user)
     groceries = find_groceries()
 
     for number in numbers:
@@ -98,6 +135,8 @@ def seed_rates(user: User, numbers: range) -> None:
 
 
 def seed_summary(user: User, numbers: range) -> None:
+    # Общий баланс сводки пересчитывает остатки долларовых счетов, а итоги складывают рублёвые эквиваленты операций
+    seed_accounts(user, numbers)
     seed_budgets(user, numbers)
     seed_goals(user, numbers)
 

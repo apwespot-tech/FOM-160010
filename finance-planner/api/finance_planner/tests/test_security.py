@@ -17,14 +17,18 @@ from finance_planner.tests.test_contract import build_sample_body, ContractRoute
 from ledger.models import Account, Category, Operation, RecurringRule, Transfer
 from ledger.tests.factories import make_account, make_operation, make_transfer
 from planning.models import Budget, Goal
-from users.api import LOGIN_RATE
+from users.api import LOGIN_RATE, REGISTER_RATE
 from users.models import User
 
 # Пометка ASCII стоит в названиях и заметках чужих записей: кириллица в JSON приходит экранированной, а эта строка нет
 FOREIGN_MARK = "FOREIGN-7f3a"
 API_ROOT = Path(__file__).resolve().parents[2]
 LOGIN_URL = "/api/auth/login"
+REGISTER_URL = "/api/auth/register"
 LOGIN_LIMIT = int(LOGIN_RATE.split("/")[0])
+REGISTER_LIMIT = int(REGISTER_RATE.split("/")[0])
+# Эти переменные могут ослаблять настройки в config/.env, а проверка --deploy должна видеть значения production по умолчанию
+PRODUCTION_DEFAULT_VARIABLES = ("DJANGO_SECURE_HSTS_SECONDS", "DJANGO_SECURE_SSL_REDIRECT")
 OBJECT_ROUTES = [route for route in PROTECTED_ROUTES if PATH_PARAMETER_PATTERN.search(route.path)]
 LIST_ROUTES = [route for route in PROTECTED_ROUTES if route.method == "GET" and not PATH_PARAMETER_PATTERN.search(route.path)]
 
@@ -145,6 +149,34 @@ def test_login_limit_keeps_other_addresses_apart(csrf_client: Client, send_json:
     assert response.status_code == HTTPStatus.OK
 
 
+def test_value_set_by_the_client_does_not_split_the_quota(csrf_client: Client, user: User) -> None:
+    # Клиент может прислать свой X-Forwarded-For, но прокси дописывает настоящий адрес последним, и ключом берётся он
+    csrf_client.get("/api/auth/csrf")
+    csrf_token = csrf_client.cookies["csrftoken"].value
+    wrong_credentials = {"username": user.username, "password": "wrong-password"}
+    status_codes = []
+
+    for attempt in range(LOGIN_LIMIT + 1):
+        forwarded_for = f"192.0.2.{attempt}, 10.0.0.7"
+        headers = {"X-CSRFToken": csrf_token, "X-Forwarded-For": forwarded_for}
+        response = csrf_client.post(LOGIN_URL, wrong_credentials, content_type="application/json", headers=headers)
+        status_codes.append(response.status_code)
+
+    assert status_codes[-1] == HTTPStatus.TOO_MANY_REQUESTS
+
+
+def test_registration_attempts_are_limited_per_address(send_json: JsonSender) -> None:
+    # Считаются и неудачные попытки: иначе перебор с заведомо отклоняемыми данными шёл бы без предела
+    short_password_bodies = [{"username": f"user{number}", "password": "short"} for number in range(REGISTER_LIMIT + 1)]
+    responses = [send_json("POST", REGISTER_URL, body) for body in short_password_bodies]
+    last_response = responses[-1]
+
+    assert [response.status_code for response in responses[:REGISTER_LIMIT]] == [HTTPStatus.UNPROCESSABLE_CONTENT] * REGISTER_LIMIT
+    assert last_response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+    assert int(last_response["Retry-After"]) > 0
+    assert not User.objects.exists()
+
+
 @pytest.mark.parametrize(("is_debug", "expected_status"), [(True, HTTPStatus.OK), (False, HTTPStatus.NOT_FOUND)], ids=["debug", "production"])
 @pytest.mark.parametrize("path", ["/api/docs", "/api/openapi.json"])
 def test_api_description_is_open_only_in_debug_mode(
@@ -162,7 +194,8 @@ def test_api_description_is_open_only_in_debug_mode(
 
 def test_production_settings_pass_the_deploy_check() -> None:
     # Настройки читаются при запуске, поэтому production проверяется отдельным процессом с DJANGO_DEBUG=false
-    environment = os.environ | {"DJANGO_DEBUG": "false", "DJANGO_SECRET_KEY": secrets.token_urlsafe(50)}
+    inherited_environment = {name: value for name, value in os.environ.items() if name not in PRODUCTION_DEFAULT_VARIABLES}
+    environment = inherited_environment | {"DJANGO_DEBUG": "false", "DJANGO_SECRET_KEY": secrets.token_urlsafe(50)}
     command = [sys.executable, "manage.py", "check", "--deploy", "--fail-level", "WARNING"]
     result = subprocess.run(command, cwd=API_ROOT, env=environment, capture_output=True, text=True, check=False)
 

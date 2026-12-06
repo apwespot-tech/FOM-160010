@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, UTC
 import functools
 import zoneinfo
 
@@ -12,6 +12,10 @@ TIME_ZONE_MAX_LENGTH = 64
 UNKNOWN_TIME_ZONE_MESSAGE = "Неизвестный часовой пояс"
 # localtime в образе Python ссылается на пояс самого контейнера, а Factory в базе IANA значит «пояс не задан»
 EXCLUDED_TIME_ZONE_NAMES = frozenset({"localtime", "Factory"})
+# Самый западный часовой пояс отстаёт от UTC на 12 часов, самый восточный опережает на 14. Между датами в этих двух поясах
+# лежит «сегодня» любого пользователя: так планировщик выбирает правила и дни курсов, не перебирая пояса
+EARLIEST_UTC_OFFSET = timedelta(hours=-12)
+LATEST_UTC_OFFSET = timedelta(hours=14)
 
 
 @functools.cache
@@ -30,6 +34,18 @@ def validate_time_zone(name: str) -> None:
 
 def get_server_time_zone() -> str:
     return settings.TIME_ZONE
+
+
+def find_earliest_today(now: datetime) -> date:
+    utc_now = now.astimezone(UTC)
+
+    return (utc_now + EARLIEST_UTC_OFFSET).date()
+
+
+def find_latest_today(now: datetime) -> date:
+    utc_now = now.astimezone(UTC)
+
+    return (utc_now + LATEST_UTC_OFFSET).date()
 
 
 class User(AbstractUser):
