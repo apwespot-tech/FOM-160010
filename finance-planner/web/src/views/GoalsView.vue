@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
 
 import GoalCard from "../components/GoalCard.vue";
 import GoalDialog from "../components/GoalDialog.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
+import GoalCardSkeleton from "../components/skeletons/GoalCardSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -48,6 +48,7 @@ const hasGoals = computed(() => goals.value.length > 0);
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value);
 const isLoadingVisible = useDelayedFlag(isLoading);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && accountsQuery.data.value !== undefined);
@@ -115,10 +116,8 @@ function confirmRemoval(goal: Goal): void {
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка целей…" />
 
-        <div v-if="isLoading" class="goals-grid" :aria-busy="true">
-            <template v-if="isLoadingVisible">
-                <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="12rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isLoading" class="goals-grid" :class="skeletonClasses" aria-hidden="true">
+            <GoalCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">

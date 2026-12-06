@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
@@ -11,6 +10,8 @@ import LoadingStatus from "../components/LoadingStatus.vue";
 import OperationDialog from "../components/OperationDialog.vue";
 import OperationFilters from "../components/OperationFilters.vue";
 import OperationsTable from "../components/OperationsTable.vue";
+import OperationFiltersSkeleton from "../components/skeletons/OperationFiltersSkeleton.vue";
+import TableSkeleton from "../components/skeletons/TableSkeleton.vue";
 import TransferDialog from "../components/TransferDialog.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
@@ -23,6 +24,7 @@ import { useTransferMutations } from "../composables/useTransfers";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { Operation, OperationFilters as OperationFilterValues, OperationListParameters, OperationSort } from "../types/ledger";
+import type { TableSkeletonColumn } from "../types/skeletons";
 import { formatOperationAmount } from "../utils/ledgerLabels";
 import { DEFAULT_GROUPING_DIGITS, formatMoney } from "../utils/money";
 import type { MoneyFormatOptions } from "../utils/money";
@@ -42,6 +44,17 @@ const SENTENCE_MONEY_FORMAT: MoneyFormatOptions = { groupingDigits: DEFAULT_GROU
 // Справку о счетах в архиве диктор читает при каждом открытии страницы, поэтому она не прерывает его, а ждёт паузы
 const POLITE_NOTICE_PASS_THROUGH = { root: { role: "status", "aria-live": "polite" } };
 const PAGE_HEADING_REF = "pageHeading";
+// Десять строк заглушки закрывают экран компьютера, а настоящая страница списка длиннее
+const TABLE_SKELETON_ROW_COUNT = 10;
+// Колонки заглушки повторяют OperationsTable: на узком экране дата и счёт идут строками под категорией
+const TABLE_SKELETON_COLUMNS: TableSkeletonColumn[] = [
+    { header: "Дата", lineWidths: ["5.5rem"], isWideOnly: true },
+    { header: "Категория", lineWidths: ["7rem"], narrowLineWidths: ["5rem", "6rem"] },
+    { header: "Счёт", lineWidths: ["6rem"], isWideOnly: true },
+    { header: "Заметка", lineWidths: ["8rem"], isWideOnly: true },
+    { header: "Сумма", lineWidths: ["6rem"], isNumeric: true },
+    { header: "", lineWidths: [], buttonCount: 2 },
+];
 
 function createEmptyFilters(): OperationFilterValues {
     return {
@@ -105,6 +118,8 @@ const isOperationsLoadingVisible = useDelayedFlag(isPending);
 // Затемнение таблицы ждёт 400 мс, как и другие индикаторы, и держится, пока удаляется строка
 const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
 const isTableBusyVisible = useDelayedFlag(isTableBusy);
+const referenceSkeletonClasses = computed(() => ({ "skeleton-waiting": !isReferenceLoadingVisible.value }));
+const operationsSkeletonClasses = computed(() => ({ "skeleton-waiting": !isOperationsLoadingVisible.value }));
 const isFirstLoadVisible = computed(() => isReferenceLoadingVisible.value || isOperationsLoadingVisible.value);
 const isLoadingStatusActive = computed(() => isFirstLoadVisible.value || isTableBusyVisible.value);
 // Первая загрузка и обновление уже показанного списка называются по-разному: во втором случае прежние строки на месте
@@ -271,8 +286,9 @@ function confirmTransferRemoval(operation: Operation): void {
 
         <LoadingStatus :is-active="isLoadingStatusActive" :text="loadingStatusText" />
 
-        <div v-if="isReferenceLoading" class="operations-page__loading" :aria-busy="true">
-            <Skeleton v-if="isReferenceLoadingVisible" height="20rem" border-radius="0.875rem" />
+        <div v-if="isReferenceLoading" class="operations-page__skeleton" :class="referenceSkeletonClasses" aria-hidden="true">
+            <OperationFiltersSkeleton />
+            <TableSkeleton :columns="TABLE_SKELETON_COLUMNS" :row-count="TABLE_SKELETON_ROW_COUNT" />
         </div>
 
         <div v-else-if="hasReferenceLoadError" class="state-card">
@@ -309,9 +325,13 @@ function confirmTransferRemoval(operation: Operation): void {
                 @reset="resetFilters"
             />
 
-            <div v-if="isPending" class="operations-page__loading" :aria-busy="true">
-                <Skeleton v-if="isOperationsLoadingVisible" height="20rem" border-radius="0.875rem" />
-            </div>
+            <TableSkeleton
+                v-if="isPending"
+                :class="operationsSkeletonClasses"
+                :columns="TABLE_SKELETON_COLUMNS"
+                :row-count="TABLE_SKELETON_ROW_COUNT"
+                aria-hidden="true"
+            />
 
             <div v-else-if="hasOperationsLoadError" class="state-card">
                 <Message severity="error" :closable="false">{{ loadErrorText }}</Message>
@@ -371,5 +391,11 @@ function confirmTransferRemoval(operation: Operation): void {
 
 .operations-page .page-heading {
     margin-bottom: 0;
+}
+
+/* Заглушка повторяет страницу: панель фильтров и таблица с тем же интервалом */
+.operations-page__skeleton {
+    display: grid;
+    gap: 1.5rem;
 }
 </style>

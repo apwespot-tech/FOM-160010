@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
 
 import AccountCard from "../components/AccountCard.vue";
 import AccountDialog from "../components/AccountDialog.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
+import AccountCardSkeleton from "../components/skeletons/AccountCardSkeleton.vue";
+import SkeletonText from "../components/skeletons/SkeletonText.vue";
 import { useAccountMutations, useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -37,6 +38,7 @@ const isDialogOpen = ref(false);
 const editedAccount = ref<Account | null>(null);
 
 const isLoadingVisible = useDelayedFlag(isPending);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 const accounts = computed(() => data.value?.items ?? []);
 const activeAccounts = computed(() => accounts.value.filter((account) => !account.isArchived));
 const archivedAccounts = computed(() => accounts.value.filter((account) => account.isArchived));
@@ -144,10 +146,18 @@ function confirmRemoval(account: Account): void {
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка счетов…" />
 
-        <div v-if="isPending" class="accounts-grid" :aria-busy="true">
-            <template v-if="isLoadingVisible">
-                <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="10rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isPending" class="accounts-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+            <div class="total-card">
+                <SkeletonText class="total-card__label" width="7rem" />
+                <SkeletonText class="total-card__amount" width="12rem" />
+                <SkeletonText class="total-card__hint" width="65%" />
+            </div>
+            <div>
+                <SkeletonText class="section-title" width="6.5rem" />
+                <div class="accounts-grid">
+                    <AccountCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
+                </div>
+            </div>
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">
@@ -221,6 +231,12 @@ function confirmRemoval(account: Account): void {
 
 .accounts-page .page-heading {
     margin-bottom: 0;
+}
+
+/* Заглушка повторяет страницу: итоговая карточка, подпись группы и сетка карточек с теми же интервалами */
+.accounts-page__skeleton {
+    display: grid;
+    gap: 1.75rem;
 }
 
 .accounts-grid {

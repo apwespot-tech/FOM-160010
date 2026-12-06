@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -11,6 +10,7 @@ import BudgetDialog from "../components/BudgetDialog.vue";
 import CategoriesDialog from "../components/CategoriesDialog.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
+import BudgetCardSkeleton from "../components/skeletons/BudgetCardSkeleton.vue";
 import { useBudgetMutations, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
@@ -65,6 +65,7 @@ const isCopyingVisible = useDelayedFlag(isCopying);
 
 const isLoading = computed(() => isPending.value || categoriesQuery.isPending.value);
 const isLoadingVisible = useDelayedFlag(isLoading);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -197,10 +198,8 @@ function confirmRemoval(budget: Budget): void {
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка бюджетов…" />
 
-        <div v-if="isLoading" class="budgets-grid" :aria-busy="true">
-            <template v-if="isLoadingVisible">
-                <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="9rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isLoading" class="budgets-grid" :class="skeletonClasses" aria-hidden="true">
+            <BudgetCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">

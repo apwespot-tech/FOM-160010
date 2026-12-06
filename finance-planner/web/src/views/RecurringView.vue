@@ -3,7 +3,6 @@ import Button from "primevue/button";
 import Column from "primevue/column";
 import DataTable from "primevue/datatable";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import ToggleSwitch from "primevue/toggleswitch";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
@@ -11,6 +10,7 @@ import { RouterLink } from "vue-router";
 
 import LoadingStatus from "../components/LoadingStatus.vue";
 import RuleDialog from "../components/RuleDialog.vue";
+import TableSkeleton from "../components/skeletons/TableSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
@@ -21,6 +21,7 @@ import { useRuleMutations, useRulesQuery } from "../composables/useRules";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { RecurringRule } from "../types/recurring";
+import type { TableSkeletonColumn } from "../types/skeletons";
 import { formatOperationAmount } from "../utils/ledgerLabels";
 import { describeSchedule } from "../utils/ruleLabels";
 
@@ -33,6 +34,17 @@ const ACCOUNTS_ROUTE = { name: "accounts" };
 const SCHEDULER_NOTE = "Правила проверяются раз в час, поэтому операция за новый день появляется обычно в течение часа после полуночи";
 const ADD_HINT_ID = "rules-add-hint";
 const PAGE_HEADING_REF = "pageHeading";
+// Правил у человека обычно несколько: зарплата, аренда, подписки
+const TABLE_SKELETON_ROW_COUNT = 3;
+// Колонки заглушки повторяют таблицу правил: на узком экране сумма, расписание и дата идут строками под названием
+const TABLE_SKELETON_COLUMNS: TableSkeletonColumn[] = [
+    { header: "Правило", lineWidths: ["7rem", "9rem"], narrowLineWidths: ["5rem", "8rem", "7rem"] },
+    { header: "Расписание", lineWidths: ["8rem"], isWideOnly: true },
+    { header: "Сумма", lineWidths: ["6rem"], isNumeric: true, isWideOnly: true },
+    { header: "Следующая дата", lineWidths: ["5.5rem"], isWideOnly: true },
+    { header: "Включено", lineWidths: [], hasSwitch: true, isTitleHiddenOnNarrow: true },
+    { header: "", lineWidths: [], buttonCount: 2 },
+];
 
 const session = useSessionStore();
 const confirm = useConfirm();
@@ -63,6 +75,7 @@ const hasRules = computed(() => rules.value.length > 0);
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
 const isLoadingVisible = useDelayedFlag(isLoading);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
 const hasData = computed(() => rulesData.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -242,9 +255,14 @@ function confirmRemoval(rule: RecurringRule): void {
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка правил…" />
 
-        <div v-if="isLoading" class="rules-page__loading" :aria-busy="true">
-            <Skeleton v-if="isLoadingVisible" height="16rem" border-radius="0.875rem" />
-        </div>
+        <TableSkeleton
+            v-if="isLoading"
+            :class="skeletonClasses"
+            :columns="TABLE_SKELETON_COLUMNS"
+            :row-count="TABLE_SKELETON_ROW_COUNT"
+            is-compact
+            aria-hidden="true"
+        />
 
         <div v-else-if="hasLoadError" class="state-card">
             <Message severity="error" :closable="false">{{ loadErrorText }}</Message>

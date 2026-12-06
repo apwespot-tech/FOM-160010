@@ -2,13 +2,15 @@
 import Button from "primevue/button";
 import Message from "primevue/message";
 import ProgressBar from "primevue/progressbar";
-import Skeleton from "primevue/skeleton";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import ExpenseChart from "../components/ExpenseChart.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
+import ExpenseChartSkeleton from "../components/skeletons/ExpenseChartSkeleton.vue";
+import SkeletonText from "../components/skeletons/SkeletonText.vue";
+import SummaryListSkeleton from "../components/skeletons/SummaryListSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -33,6 +35,10 @@ const ACCOUNTS_ROUTE = { name: "accounts" };
 const OPERATIONS_ROUTE = { name: "operations" };
 const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
+// Заглушка повторяет типичный месяц: карточки доходов и расходов рядом с карточкой баланса, три бюджета и две цели
+const MONTH_FIGURE_SKELETON_COUNT = 2;
+const BUDGET_SKELETON_COUNT = 3;
+const GOAL_SKELETON_COUNT = 2;
 
 const session = useSessionStore();
 const accountsQuery = useAccountsQuery();
@@ -73,6 +79,21 @@ const expenseSlices = computed<ExpenseSlice[]>(() => {
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
 const isLoadingVisible = useDelayedFlag(isLoading);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
+
+// Строки о пересчёте валют в заглушке зависят от счетов, а счета могут прийти посреди загрузки. Решение принимается
+// в момент, когда заглушка становится видимой, иначе она выросла бы на глазах
+const hasForeignNoteInSkeleton = ref(false);
+
+watch(
+    isLoadingVisible,
+    (isVisible) => {
+        if (isVisible) {
+            hasForeignNoteInSkeleton.value = hasForeignAccounts.value;
+        }
+    },
+    { immediate: true },
+);
 
 // Сорвавшееся фоновое обновление не прячет уже загруженную сводку: она остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -141,11 +162,39 @@ function retryLoading(): void {
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка сводки…" />
 
-        <div v-if="isLoading" class="summary-page__loading" :aria-busy="true">
-            <template v-if="isLoadingVisible">
-                <Skeleton height="7rem" border-radius="0.875rem" />
-                <Skeleton height="18rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isLoading" class="summary-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+            <div class="summary-figures-block">
+                <div class="summary-figures">
+                    <div class="summary-figure">
+                        <SkeletonText class="summary-figure__label" width="6.5rem" />
+                        <SkeletonText class="summary-figure__value" width="10rem" />
+                        <SkeletonText class="summary-figure__hint" width="80%" />
+                        <div v-if="hasForeignNoteInSkeleton" class="summary-figure__hint">
+                            <SkeletonText />
+                            <SkeletonText width="60%" />
+                        </div>
+                    </div>
+                    <div v-for="index in MONTH_FIGURE_SKELETON_COUNT" :key="index" class="summary-figure">
+                        <SkeletonText class="summary-figure__label" width="8rem" />
+                        <SkeletonText class="summary-figure__value" width="9rem" />
+                    </div>
+                </div>
+                <SkeletonText class="summary-figures-block__note" width="60%" />
+            </div>
+
+            <div class="summary-panel">
+                <SkeletonText class="summary-panel__title" width="10rem" />
+                <ExpenseChartSkeleton />
+            </div>
+
+            <div class="summary-columns">
+                <div class="summary-panel">
+                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" :has-notes="false" />
+                </div>
+                <div class="summary-panel">
+                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" :has-notes="true" />
+                </div>
+            </div>
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">
@@ -276,9 +325,10 @@ function retryLoading(): void {
     margin-bottom: 0;
 }
 
-.summary-page__loading {
+/* Заглушка повторяет страницу: итоги, панель диаграммы и две колонки с теми же интервалами */
+.summary-page__skeleton {
     display: grid;
-    gap: 1rem;
+    gap: 1.5rem;
 }
 
 .summary-figures {
