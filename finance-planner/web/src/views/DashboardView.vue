@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import ExpenseChart from "../components/ExpenseChart.vue";
+import ExpenseChartEmpty from "../components/ExpenseChartEmpty.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import ExpenseChartSkeleton from "../components/skeletons/ExpenseChartSkeleton.vue";
@@ -33,7 +34,6 @@ const FULL_PERCENT = 100;
 const MONTH_TITLE_ID = "summary-month-title";
 const STALE_DATA_TEXT = "Сводка не обновилась, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
-const OPERATIONS_ROUTE = { name: "operations" };
 const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
 // Подписи известны до ответа сервера: заглушка показывает их настоящим текстом, и они переносятся так же, как на готовой странице
@@ -276,9 +276,7 @@ function retryLoading(): void {
             <section class="summary-panel" aria-labelledby="summary-expenses-title">
                 <h2 id="summary-expenses-title" class="summary-panel__title">{{ EXPENSES_TITLE }}</h2>
                 <ExpenseChart v-if="expenseSlices.length > 0" :slices="expenseSlices" />
-                <p v-else class="summary-panel__empty">
-                    Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Перейти к операциям</RouterLink>
-                </p>
+                <ExpenseChartEmpty v-else />
             </section>
 
             <div class="summary-columns">
