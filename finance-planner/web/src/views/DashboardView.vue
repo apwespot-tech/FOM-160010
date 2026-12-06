@@ -7,6 +7,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import ExpenseChart from "../components/ExpenseChart.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useCategoriesQuery } from "../composables/useCategories";
@@ -138,8 +139,9 @@ function retryLoading(): void {
         </header>
 
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка сводки…" />
 
-        <div v-if="isLoading" class="summary-page__loading" :aria-busy="true" aria-label="Загрузка сводки">
+        <div v-if="isLoading" class="summary-page__loading" :aria-busy="true">
             <template v-if="isLoadingVisible">
                 <Skeleton height="7rem" border-radius="0.875rem" />
                 <Skeleton height="18rem" border-radius="0.875rem" />

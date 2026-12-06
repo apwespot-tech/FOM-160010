@@ -7,6 +7,7 @@ import { computed, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 
 import AppHeader from "./components/AppHeader.vue";
+import LoadingStatus from "./components/LoadingStatus.vue";
 import { useDelayedFlag } from "./composables/useDelayedFlag";
 
 // До 40rem, как и вся вёрстка, уведомление занимает ширину окна: фиксированные 25rem PrimeVue уходили бы за левый край
@@ -54,7 +55,8 @@ function reloadPage(): void {
         </div>
     </main>
 
-    <main v-else class="app-content app-content--starting" :aria-busy="true" aria-label="Загрузка">
+    <main v-else class="app-content app-content--starting" aria-label="Загрузка">
+        <LoadingStatus :is-active="isStartIndicatorVisible" text="Загрузка…" />
         <ProgressSpinner v-if="isStartIndicatorVisible" class="app-content__spinner" stroke-width="4" />
     </main>
 </template>

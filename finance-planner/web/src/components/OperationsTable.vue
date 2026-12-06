@@ -165,6 +165,7 @@ function requestTransferRemoval(operation: Operation): void {
         :first="firstRowIndex"
         :total-records="totalCount"
         :loading="isLoading"
+        :aria-busy="isLoading"
         :sort-field="DATE_FIELD"
         :sort-order="sortOrder"
         :always-show-paginator="false"

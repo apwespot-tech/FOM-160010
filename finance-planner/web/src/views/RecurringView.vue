@@ -9,6 +9,7 @@ import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
+import LoadingStatus from "../components/LoadingStatus.vue";
 import RuleDialog from "../components/RuleDialog.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
@@ -239,7 +240,9 @@ function confirmRemoval(rule: RecurringRule): void {
             </p>
         </header>
 
-        <div v-if="isLoading" class="rules-page__loading" :aria-busy="true" aria-label="Загрузка правил">
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка правил…" />
+
+        <div v-if="isLoading" class="rules-page__loading" :aria-busy="true">
             <Skeleton v-if="isLoadingVisible" height="16rem" border-radius="0.875rem" />
         </div>
 

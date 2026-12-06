@@ -7,6 +7,7 @@ import { computed, ref } from "vue";
 
 import GoalCard from "../components/GoalCard.vue";
 import GoalDialog from "../components/GoalDialog.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -112,7 +113,9 @@ function confirmRemoval(goal: Goal): void {
             <Button label="Добавить цель" :disabled="isLoading" @click="openCreateDialog" />
         </header>
 
-        <div v-if="isLoading" class="goals-grid" :aria-busy="true" aria-label="Загрузка целей">
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка целей…" />
+
+        <div v-if="isLoading" class="goals-grid" :aria-busy="true">
             <template v-if="isLoadingVisible">
                 <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="12rem" border-radius="0.875rem" />
             </template>

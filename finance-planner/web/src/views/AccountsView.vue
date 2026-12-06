@@ -7,6 +7,7 @@ import { computed, ref } from "vue";
 
 import AccountCard from "../components/AccountCard.vue";
 import AccountDialog from "../components/AccountDialog.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import { useAccountMutations, useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -141,7 +142,9 @@ function confirmRemoval(account: Account): void {
             <Button label="Добавить счёт" @click="openCreateDialog" />
         </header>
 
-        <div v-if="isPending" class="accounts-grid" :aria-busy="true" aria-label="Загрузка счетов">
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка счетов…" />
+
+        <div v-if="isPending" class="accounts-grid" :aria-busy="true">
             <template v-if="isLoadingVisible">
                 <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="10rem" border-radius="0.875rem" />
             </template>

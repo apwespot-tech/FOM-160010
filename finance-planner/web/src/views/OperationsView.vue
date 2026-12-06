@@ -7,6 +7,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import OperationDialog from "../components/OperationDialog.vue";
 import OperationFilters from "../components/OperationFilters.vue";
 import OperationsTable from "../components/OperationsTable.vue";
@@ -104,6 +105,10 @@ const isOperationsLoadingVisible = useDelayedFlag(isPending);
 // Затемнение таблицы ждёт 400 мс, как и другие индикаторы, и держится, пока удаляется строка
 const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
 const isTableBusyVisible = useDelayedFlag(isTableBusy);
+const isFirstLoadVisible = computed(() => isReferenceLoadingVisible.value || isOperationsLoadingVisible.value);
+const isLoadingStatusActive = computed(() => isFirstLoadVisible.value || isTableBusyVisible.value);
+// Первая загрузка и обновление уже показанного списка называются по-разному: во втором случае прежние строки на месте
+const loadingStatusText = computed(() => (isFirstLoadVisible.value ? "Загрузка операций…" : "Обновление списка операций…"));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженные данные: они остаются на экране с пометкой
 const hasReferenceData = computed(() => accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -264,7 +269,9 @@ function confirmTransferRemoval(operation: Operation): void {
             </p>
         </header>
 
-        <div v-if="isReferenceLoading" class="operations-page__loading" :aria-busy="true" aria-label="Загрузка операций">
+        <LoadingStatus :is-active="isLoadingStatusActive" :text="loadingStatusText" />
+
+        <div v-if="isReferenceLoading" class="operations-page__loading" :aria-busy="true">
             <Skeleton v-if="isReferenceLoadingVisible" height="20rem" border-radius="0.875rem" />
         </div>
 
@@ -302,7 +309,7 @@ function confirmTransferRemoval(operation: Operation): void {
                 @reset="resetFilters"
             />
 
-            <div v-if="isPending" class="operations-page__loading" :aria-busy="true" aria-label="Загрузка операций">
+            <div v-if="isPending" class="operations-page__loading" :aria-busy="true">
                 <Skeleton v-if="isOperationsLoadingVisible" height="20rem" border-radius="0.875rem" />
             </div>
 

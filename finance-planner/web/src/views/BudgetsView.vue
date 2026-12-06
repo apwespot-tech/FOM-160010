@@ -9,6 +9,7 @@ import { useRoute, useRouter } from "vue-router";
 import BudgetCard from "../components/BudgetCard.vue";
 import BudgetDialog from "../components/BudgetDialog.vue";
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import { useBudgetMutations, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
@@ -194,8 +195,9 @@ function confirmRemoval(budget: Budget): void {
         </header>
 
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка бюджетов…" />
 
-        <div v-if="isLoading" class="budgets-grid" :aria-busy="true" aria-label="Загрузка бюджетов">
+        <div v-if="isLoading" class="budgets-grid" :aria-busy="true">
             <template v-if="isLoadingVisible">
                 <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="9rem" border-radius="0.875rem" />
             </template>
