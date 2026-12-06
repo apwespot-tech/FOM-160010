@@ -265,6 +265,9 @@ function confirmRemoval(account: Account): void {
     font-size: 2rem;
     font-weight: 700;
     line-height: 1.2;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .total-card__hint {

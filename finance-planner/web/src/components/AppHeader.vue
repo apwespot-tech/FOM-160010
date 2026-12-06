@@ -400,4 +400,11 @@ watch(
         border-top: 1px solid var(--color-border);
     }
 }
+
+/* Уже 360 px логотип с названием, промежуток и кнопка «Меню» не помещались в строку, и кнопка уходила под логотип */
+@media (max-width: 22.4375rem) {
+    .brand__title {
+        font-size: 0.9375rem;
+    }
+}
 </style>

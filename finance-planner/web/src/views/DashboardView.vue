@@ -305,8 +305,14 @@ function retryLoading(): void {
                                 :aria-label="readGoalLabel(goal)"
                             />
                             <p v-if="goal.isReached" class="summary-list__note summary-list__note--reached">Цель достигнута</p>
-                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">Срок {{ goal.deadline }} вышел</p>
-                            <p v-else class="summary-list__note">Осталось {{ formatRubles(goal.remainingAmount) }} до {{ goal.deadline }}</p>
+                            <!-- Дата в классе money не разрывается по дефису на конце строки -->
+                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">
+                                Срок <span class="money">{{ goal.deadline }}</span> вышел
+                            </p>
+                            <p v-else class="summary-list__note">
+                                Осталось <span class="money">{{ formatRubles(goal.remainingAmount) }}</span> до
+                                <span class="money">{{ goal.deadline }}</span>
+                            </p>
                         </li>
                     </ul>
                     <p v-else class="summary-panel__empty">Целей пока нет</p>
@@ -367,6 +373,9 @@ function retryLoading(): void {
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.2;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .summary-figure__value--income {

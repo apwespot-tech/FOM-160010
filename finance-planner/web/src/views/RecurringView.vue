@@ -486,7 +486,9 @@ function confirmRemoval(rule: RecurringRule): void {
     stroke-linejoin: round;
 }
 
-@media (max-width: 40rem) {
+/* Широкой раскладке правил нужно около 660 px, поэтому граница та же, что у таблицы операций: до 56rem расписание,
+   сумма и дата идут строками под названием */
+@media (max-width: 56rem) {
     .rules-table :deep(.rules-table__wide) {
         display: none;
     }
@@ -494,7 +496,9 @@ function confirmRemoval(rule: RecurringRule): void {
     .rules-table__narrow {
         display: block;
     }
+}
 
+@media (max-width: 40rem) {
     /* Подпись колонки шире самого переключателя: на узком экране она остаётся только для экранного диктора */
     .rules-table :deep(.rules-table__switch-header) .p-datatable-column-title {
         position: absolute;

@@ -128,11 +128,18 @@ function listButtons(column: TableSkeletonColumn): number[] {
     gap: 0.25rem;
 }
 
-@media (max-width: 40rem) {
+/* Колонки сворачиваются до 56rem, как у настоящих таблиц, а поля ячеек и кнопки меняются только на телефоне */
+@media (max-width: 56rem) {
     .table-skeleton :deep(.table-skeleton__wide) {
         display: none;
     }
 
+    .table-skeleton__lines .table-skeleton__narrow {
+        display: flex;
+    }
+}
+
+@media (max-width: 40rem) {
     .table-skeleton :deep(.table-skeleton__narrow-hidden-title) .p-datatable-column-title {
         position: absolute;
         width: 1px;
@@ -140,10 +147,6 @@ function listButtons(column: TableSkeletonColumn): number[] {
         overflow: hidden;
         clip-path: inset(50%);
         white-space: nowrap;
-    }
-
-    .table-skeleton__lines .table-skeleton__narrow {
-        display: flex;
     }
 
     .table-skeleton :deep(.p-datatable-tbody > tr > td),

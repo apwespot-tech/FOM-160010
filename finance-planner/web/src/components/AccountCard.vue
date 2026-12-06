@@ -91,14 +91,18 @@ function requestRemoval(): void {
     border-style: dashed;
 }
 
+/* Длинное название не сжимается до пары букв рядом с типом счёта: тип переходит на следующую строку */
 .account-card__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.25rem 0.75rem;
 }
 
 .account-card__name {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-size: 1.0625rem;
     font-weight: 600;
@@ -120,6 +124,9 @@ function requestRemoval(): void {
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .account-card__rub {

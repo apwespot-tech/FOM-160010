@@ -441,7 +441,9 @@ function requestTransferRemoval(operation: Operation): void {
     stroke-linejoin: round;
 }
 
-@media (max-width: 40rem) {
+/* Широкой раскладке с датой, счётом и заметкой нужно около 844 px: на планшете колонка суммы и кнопки уходили
+   под прокрутку внутри таблицы. До 56rem дата, счёт и заметка идут строками под категорией, как на телефоне */
+@media (max-width: 56rem) {
     .operations-table :deep(.operations-table__wide) {
         display: none;
     }
@@ -453,7 +455,9 @@ function requestTransferRemoval(operation: Operation): void {
     .operations-table :deep(.operations-table__date) {
         width: auto;
     }
+}
 
+@media (max-width: 40rem) {
     /* На ширине 320 px шестизначная сумма, подпись перевода и две кнопки занимают всю строку: поля ячеек поуже */
     .operations-table :deep(.p-datatable-tbody > tr > td),
     .operations-table :deep(.p-datatable-thead > tr > th) {

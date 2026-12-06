@@ -41,17 +41,18 @@ const cardClasses = computed(() => ({
     "goal-card--overdue": props.goal.isOverdue,
 }));
 
-// Срок в этом месяце: откладывать по месяцам некуда, нужен весь остаток сразу. Просроченной цели эта строка не показывается
-const scheduleText = computed(() => {
+// Срок в этом месяце: откладывать по месяцам некуда, нужен весь остаток сразу. Просроченной цели эта строка не показывается.
+// Дата срока стоит в шаблоне отдельно, чтобы не разрываться по дефису на конце строки
+const scheduleTail = computed(() => {
     const monthsLeft = props.goal.monthsLeft;
 
     if (monthsLeft === 0) {
-        return `Срок ${props.goal.deadline}: нужен весь остаток в этом месяце`;
+        return "нужен весь остаток в этом месяце";
     }
 
     const monthWord = choosePluralForm(monthsLeft, MONTH_FORMS);
 
-    return `Срок ${props.goal.deadline}: ещё ${monthsLeft}${NON_BREAKING_SPACE}${monthWord}, по ${monthlyText.value} в месяц`;
+    return `ещё ${monthsLeft}${NON_BREAKING_SPACE}${monthWord}, по ${monthlyText.value} в месяц`;
 });
 
 function requestEdit(): void {
@@ -90,10 +91,10 @@ function requestRemoval(): void {
                     <circle cx="8" cy="8" r="6.5" />
                     <path d="M8 4.5V8.5l2.5 1.5" />
                 </svg>
-                <span>Срок {{ goal.deadline }} вышел</span>
+                <span>Срок <span class="money">{{ goal.deadline }}</span> вышел</span>
             </p>
             <p class="goal-card__detail">Осталось накопить <span class="money">{{ remainingText }}</span></p>
-            <p v-if="!goal.isOverdue" class="goal-card__detail">{{ scheduleText }}</p>
+            <p v-if="!goal.isOverdue" class="goal-card__detail">Срок <span class="money">{{ goal.deadline }}</span>: {{ scheduleTail }}</p>
         </template>
 
         <p class="goal-card__source">{{ sourceText }}</p>
@@ -167,6 +168,9 @@ function requestRemoval(): void {
 .goal-card__current {
     font-size: 1.375rem;
     font-weight: 700;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .goal-card__target {
