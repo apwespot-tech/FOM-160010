@@ -9,6 +9,7 @@ import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDela
 import { useNotifier } from "../composables/useNotifier";
 import { navigationProgress } from "../router";
 import { useSessionStore } from "../stores/session";
+import { readBusyAriaLabel } from "../utils/buttons";
 
 interface NavigationLink {
     routeName: string;
@@ -43,6 +44,8 @@ const hasOpenedProfile = ref(false);
 const menuButton = useTemplateRef<HTMLButtonElement>("menuButton");
 
 const isLoggingOutVisible = useDelayedFlag(isLoggingOut);
+// У кнопки-значка нет видимой подписи, поэтому имя для диктора есть всегда, а во время выхода оно говорит о ходе действия
+const logOutAriaLabel = computed(() => readBusyAriaLabel(isLoggingOutVisible.value, "Выход…") ?? "Выйти");
 const isNavigationIndicatorVisible = useDelayedFlag(navigationProgress.isPending, STEADY_INDICATOR_OPTIONS);
 const username = computed(() => session.currentUser?.username ?? "");
 const menuClasses = computed(() => ({ "app-header__menu--open": isMenuOpen.value }));
@@ -135,19 +138,42 @@ watch(
 
                     <div class="app-header__user">
                         <span class="app-header__username" :title="username">{{ username }}</span>
+                        <!-- Кнопки-значки с рамкой: подпись видна во всплывающей подсказке, а диктор читает её из aria-label -->
                         <div class="app-header__user-actions">
-                            <!-- Кнопка с рамкой, как «Выйти»: без рамки серая «Профиль» рядом с логином читалась как подпись -->
-                            <Button label="Профиль" severity="secondary" size="small" outlined @click="openProfile" />
                             <Button
-                                label="Выйти"
+                                class="app-header__icon-button"
                                 severity="secondary"
                                 size="small"
                                 outlined
+                                aria-label="Профиль"
+                                title="Профиль"
+                                @click="openProfile"
+                            >
+                                <template #icon>
+                                    <svg class="app-header__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <circle cx="8" cy="5.25" r="2.75" />
+                                        <path d="M2.75 14c.6-2.6 2.6-4.25 5.25-4.25s4.65 1.65 5.25 4.25" />
+                                    </svg>
+                                </template>
+                            </Button>
+                            <Button
+                                class="app-header__icon-button"
+                                severity="secondary"
+                                size="small"
+                                outlined
+                                :aria-label="logOutAriaLabel"
+                                title="Выйти"
                                 :loading="isLoggingOutVisible"
                                 :disabled="isLoggingOut"
                                 :aria-busy="isLoggingOut"
                                 @click="logOut"
-                            />
+                            >
+                                <template #icon>
+                                    <svg class="app-header__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <path d="M6.5 2.75H3.75a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H6.5M10.25 5l3 3-3 3M13.25 8H6" />
+                                    </svg>
+                                </template>
+                            </Button>
                         </div>
                     </div>
                 </div>
@@ -335,6 +361,21 @@ watch(
     gap: 0.5rem;
 }
 
+.app-header__icon-button.p-button-icon-only {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+.app-header__icon {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .app-header__username {
     overflow: hidden;
     max-width: 12rem;
@@ -394,6 +435,12 @@ watch(
         margin-left: 0;
         padding-top: 0.75rem;
         border-top: 1px solid var(--color-border);
+    }
+
+    /* В меню телефона кнопки-значки крупнее, как кнопки строк таблиц: в цель 2.75rem пальцем попасть легче */
+    .app-header__icon-button.p-button-icon-only {
+        width: 2.75rem;
+        height: 2.75rem;
     }
 }
 
