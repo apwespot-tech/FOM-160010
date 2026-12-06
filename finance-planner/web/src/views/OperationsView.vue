@@ -49,7 +49,7 @@ const TABLE_SKELETON_ROW_COUNT = 10;
 // Колонки заглушки повторяют OperationsTable: на узком экране дата и счёт идут строками под категорией
 const TABLE_SKELETON_COLUMNS: TableSkeletonColumn[] = [
     { header: "Дата", lineWidths: ["5.5rem"], isWideOnly: true },
-    { header: "Категория", lineWidths: ["7rem"], narrowLineWidths: ["5rem", "6rem"] },
+    { header: "Категория", lineWidths: ["6.5rem"], narrowLineWidths: ["5rem", "6rem"] },
     { header: "Счёт", lineWidths: ["6rem"], isWideOnly: true },
     { header: "Заметка", lineWidths: ["8rem"], isWideOnly: true },
     { header: "Сумма", lineWidths: ["6rem"], isNumeric: true },
@@ -117,8 +117,11 @@ const isReferenceLoadingVisible = useDelayedFlag(isReferenceLoading, STEADY_INDI
 const isOperationsLoadingVisible = useDelayedFlag(isPending, STEADY_INDICATOR_OPTIONS);
 const isReferenceSkeletonShown = computed(() => isReferenceLoading.value || isReferenceLoadingVisible.value);
 const isOperationsSkeletonShown = computed(() => isPending.value || isOperationsLoadingVisible.value);
+// Затемнение относится к уже показанной таблице. Первую загрузку показывает заглушка, и если бы её запрос поднимал
+// ещё и затемнение, таблица вышла бы из-под заглушки затемнённой и тут же посветлела бы
+const isListRefreshing = computed(() => isFetching.value && data.value !== undefined);
 // Затемнение таблицы ждёт 400 мс, как и другие индикаторы, и держится, пока удаляется строка
-const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
+const isTableBusy = computed(() => isListRefreshing.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
 const isTableBusyVisible = useDelayedFlag(isTableBusy, STEADY_INDICATOR_OPTIONS);
 const referenceSkeletonClasses = computed(() => ({ "skeleton-waiting": !isReferenceLoadingVisible.value }));
 const operationsSkeletonClasses = computed(() => ({ "skeleton-waiting": !isOperationsLoadingVisible.value }));

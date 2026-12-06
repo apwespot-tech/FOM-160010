@@ -6,7 +6,7 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Account } from "../types/ledger";
 import { isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
 import { ACCOUNT_KIND_LABELS } from "../utils/ledgerLabels";
-import { formatMoney } from "../utils/money";
+import { allowBreaksBetweenGroups, formatMoney } from "../utils/money";
 
 const props = defineProps<{
     account: Account;
@@ -47,7 +47,7 @@ function requestRemoval(): void {
             <span class="account-card__kind">{{ kindLabel }}</span>
         </header>
 
-        <p class="account-card__balance money">{{ balanceText }}</p>
+        <p class="account-card__balance money">{{ allowBreaksBetweenGroups(balanceText) }}</p>
         <p v-if="isForeign && hasRate" class="account-card__rub">
             <span class="money">≈&#xA0;{{ rubBalanceText }}</span>
             <span>по курсу Банка России на <span class="account-card__rate-date">{{ account.rateDate }}</span></span>
@@ -124,9 +124,9 @@ function requestRemoval(): void {
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
-    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
     white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .account-card__rub {

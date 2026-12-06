@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { readScrollBehavior, scrollToStartIfHidden } from "./scrolling";
+import { hasKeyboardFocusWithin, readScrollBehavior, scrollToStartIfHidden } from "./scrolling";
 
 function mockReducedMotion(isReduced: boolean): void {
     vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
@@ -24,8 +24,20 @@ function createElementAt(top: number): HTMLElement {
     return element;
 }
 
+// Кнопка внутри таблицы, на которой остаётся фокус после нажатия
+function createTableWithButton(): { table: HTMLElement; button: HTMLButtonElement } {
+    const table = document.createElement("div");
+    const button = document.createElement("button");
+
+    table.append(button);
+    document.body.append(table);
+
+    return { table, button };
+}
+
 afterEach(() => {
     vi.restoreAllMocks();
+    document.body.replaceChildren();
 });
 
 describe("readScrollBehavior", () => {
@@ -39,6 +51,37 @@ describe("readScrollBehavior", () => {
         mockReducedMotion(true);
 
         expect(readScrollBehavior()).toBe("auto");
+    });
+});
+
+describe("hasKeyboardFocusWithin", () => {
+    it("sees a keyboard focus on a button inside the element", () => {
+        const { table, button } = createTableWithButton();
+
+        button.focus();
+        vi.spyOn(button, "matches").mockImplementation((selector: string) => selector === ":focus-visible");
+
+        expect(hasKeyboardFocusWithin(table)).toBe(true);
+    });
+
+    it("ignores the focus that a mouse click leaves on a button", () => {
+        const { table, button } = createTableWithButton();
+
+        button.focus();
+        vi.spyOn(button, "matches").mockReturnValue(false);
+
+        expect(hasKeyboardFocusWithin(table)).toBe(false);
+    });
+
+    it("ignores a focus outside the element", () => {
+        const { table } = createTableWithButton();
+        const outsideButton = document.createElement("button");
+
+        document.body.append(outsideButton);
+        outsideButton.focus();
+        vi.spyOn(outsideButton, "matches").mockReturnValue(true);
+
+        expect(hasKeyboardFocusWithin(table)).toBe(false);
     });
 });
 

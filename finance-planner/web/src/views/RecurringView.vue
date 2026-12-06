@@ -38,7 +38,7 @@ const PAGE_HEADING_REF = "pageHeading";
 const TABLE_SKELETON_ROW_COUNT = 3;
 // Колонки заглушки повторяют таблицу правил: на узком экране сумма, расписание и дата идут строками под названием
 const TABLE_SKELETON_COLUMNS: TableSkeletonColumn[] = [
-    { header: "Правило", lineWidths: ["7rem", "9rem"], narrowLineWidths: ["5rem", "8rem", "7rem"], narrowMainLineCount: 1 },
+    { header: "Правило", lineWidths: ["7rem", "8rem"], narrowLineWidths: ["5rem", "8rem", "7rem"], narrowMainLineCount: 1 },
     { header: "Расписание", lineWidths: ["8rem"], isWideOnly: true },
     { header: "Сумма", lineWidths: ["6rem"], isNumeric: true, isWideOnly: true },
     { header: "Следующая дата", lineWidths: ["5.5rem"], isWideOnly: true },

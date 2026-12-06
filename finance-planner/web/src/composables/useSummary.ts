@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import type { Ref } from "vue";
 
+import { PREFETCHED_MONTH_CACHE_TIME_MS } from "./useAdjacentMonthsPrefetch";
 import { queryKeys } from "../services/queryKeys";
 import { fetchSummary } from "../services/summaryApi";
 import type { SummaryPeriod } from "../types/planning";
@@ -34,6 +35,10 @@ export function useSummaryPrefetch(): (month: string) => Promise<void> {
     return (month: string) => {
         const period = buildMonthPeriod(month);
 
-        return queryClient.prefetchQuery({ queryKey: buildSummaryKey(period), queryFn: () => fetchSummary(period) });
+        return queryClient.prefetchQuery({
+            queryKey: buildSummaryKey(period),
+            queryFn: () => fetchSummary(period),
+            gcTime: PREFETCHED_MONTH_CACHE_TIME_MS,
+        });
     };
 }

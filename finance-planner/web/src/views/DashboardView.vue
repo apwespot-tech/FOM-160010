@@ -22,7 +22,7 @@ import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/plannin
 import { describeExchangeDifference, FOREIGN_BALANCE_NOTE, isForeignCurrency } from "../utils/currencies";
 import { readTodayInTimeZone } from "../utils/dates";
 import { readMonthOfDate } from "../utils/months";
-import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { allowBreaksBetweenGroups, formatMoney, NON_BREAKING_SPACE } from "../utils/money";
 import { calculatePercent, calculateShare } from "../utils/progress";
 
 // Сводка API считает все суммы в рублях
@@ -66,8 +66,7 @@ const period = computed<SummaryPeriod>(() => buildMonthPeriod(month.value));
 const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
 const isMonthLoaded = computed(() => data.value !== undefined);
 
-// Будущие месяцы сводки пусты, и вперёд их листают редко: заранее запрашиваются только прошедшие
-useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch(), currentMonth);
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch());
 
 // Ссылка на бюджеты открывает тот же месяц, что выбран на сводке
 const budgetsRoute = computed(() => ({ name: BUDGETS_ROUTE_NAME, query: { month: month.value } }));
@@ -202,14 +201,30 @@ function retryLoading(): void {
                         <p class="summary-panel__title">{{ BUDGETS_TITLE }}</p>
                         <span class="summary-panel__link-placeholder">{{ BUDGETS_LINK_TEXT }}</span>
                     </div>
-                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" name-width="6rem" value-width="10rem" :has-notes="false" />
+                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" name-width="5rem">
+                        <template #value>
+                            <SkeletonText width="5.125rem" />
+                            <span>из</span>
+                            <SkeletonText width="5.125rem" />
+                        </template>
+                    </SummaryListSkeleton>
                 </div>
                 <div class="summary-panel">
                     <div class="summary-panel__heading">
                         <p class="summary-panel__title">{{ GOALS_TITLE }}</p>
                         <span class="summary-panel__link-placeholder">{{ GOALS_LINK_TEXT }}</span>
                     </div>
-                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" name-width="8rem" value-width="2.5rem" :has-notes="true" />
+                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" name-width="8rem">
+                        <template #value>
+                            <SkeletonText width="2.5rem" />
+                        </template>
+                        <template #note>
+                            <span>Осталось</span>
+                            <SkeletonText width="5.5rem" />
+                            <span>до</span>
+                            <SkeletonText width="5.625rem" />
+                        </template>
+                    </SummaryListSkeleton>
                 </div>
             </div>
         </div>
@@ -237,17 +252,17 @@ function retryLoading(): void {
                 <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
-                        <p class="summary-figure__value money">{{ totalBalanceText }}</p>
+                        <p class="summary-figure__value money">{{ allowBreaksBetweenGroups(totalBalanceText) }}</p>
                         <p class="summary-figure__hint">{{ BALANCE_HINT }}</p>
                         <p v-if="hasForeignAccounts" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
                     </div>
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ INCOME_LABEL }}</p>
-                        <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
+                        <p class="summary-figure__value summary-figure__value--income money">{{ allowBreaksBetweenGroups(incomeText) }}</p>
                     </div>
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ EXPENSE_LABEL }}</p>
-                        <p class="summary-figure__value money">{{ expenseText }}</p>
+                        <p class="summary-figure__value money">{{ allowBreaksBetweenGroups(expenseText) }}</p>
                     </div>
                 </section>
 
@@ -389,9 +404,9 @@ function retryLoading(): void {
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.2;
-    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
     white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .summary-figure__value--income {

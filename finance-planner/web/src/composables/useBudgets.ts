@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import type { Ref } from "vue";
 
+import { PREFETCHED_MONTH_CACHE_TIME_MS } from "./useAdjacentMonthsPrefetch";
 import { ApiError } from "../services/apiClient";
 import { copyBudgets, createBudget, deleteBudget, fetchBudgets, updateBudgetLimit } from "../services/budgetsApi";
 import { queryKeys, refreshQueries } from "../services/queryKeys";
@@ -34,7 +35,11 @@ export function useBudgetsQuery(month: Ref<string>) {
 export function useBudgetsPrefetch(): (month: string) => Promise<void> {
     const queryClient = useQueryClient();
 
-    return (month: string) => queryClient.prefetchQuery({ queryKey: buildBudgetsKey(month), queryFn: () => fetchBudgets(month) });
+    return (month: string) => queryClient.prefetchQuery({
+        queryKey: buildBudgetsKey(month),
+        queryFn: () => fetchBudgets(month),
+        gcTime: PREFETCHED_MONTH_CACHE_TIME_MS,
+    });
 }
 
 export function useBudgetMutations() {

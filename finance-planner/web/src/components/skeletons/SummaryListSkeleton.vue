@@ -7,8 +7,12 @@ import SkeletonText from "./SkeletonText.vue";
 const props = defineProps<{
     itemCount: number;
     nameWidth: string;
-    valueWidth: string;
-    hasNotes: boolean;
+}>();
+
+// Значение справа от названия и строка под полосой собираются на странице из настоящих слов и полос шириной с суммы
+const slots = defineSlots<{
+    value(): unknown;
+    note?(): unknown;
 }>();
 
 const itemIndexes = computed(() => Array.from({ length: props.itemCount }, (_, index) => index));
@@ -19,20 +23,20 @@ const itemIndexes = computed(() => Array.from({ length: props.itemCount }, (_, i
         <div v-for="index in itemIndexes" :key="index" class="summary-list-skeleton__item">
             <div class="summary-list-skeleton__line">
                 <SkeletonText :width="nameWidth" />
-                <SkeletonText :width="valueWidth" />
+                <div class="summary-list-skeleton__words">
+                    <slot name="value" />
+                </div>
             </div>
             <Skeleton height="0.375rem" />
-            <div v-if="hasNotes" class="summary-list-skeleton__line summary-list-skeleton__note">
-                <SkeletonText width="9rem" />
-                <SkeletonText width="6.5rem" />
+            <div v-if="slots.note" class="summary-list-skeleton__words summary-list-skeleton__note">
+                <slot name="note" />
             </div>
         </div>
     </div>
 </template>
 
 <style scoped>
-/* Строки и полосы повторяют списки бюджетов и целей на сводке, у целей под полосой ещё строка срока. Полосы шириной
-   с типичный текст и переносятся на узкой колонке так же, как суммы бюджета и срок цели */
+/* Строки и полосы повторяют списки бюджетов и целей на сводке, у целей под полосой ещё строка срока */
 .summary-list-skeleton {
     display: grid;
     gap: 1rem;
@@ -51,9 +55,16 @@ const itemIndexes = computed(() => Array.from({ length: props.itemCount }, (_, i
     gap: 0.25rem 1rem;
 }
 
+/* Слова и полосы идут через ширину пробела и переносятся по одному, как слова готового текста */
+.summary-list-skeleton__words {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.25em;
+}
+
 .summary-list-skeleton__note {
-    justify-content: flex-start;
-    column-gap: 0.25rem;
+    color: var(--color-text-secondary);
     font-size: 0.875rem;
 }
 </style>

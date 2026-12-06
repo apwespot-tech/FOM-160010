@@ -159,7 +159,7 @@ watch(
         </div>
 
         <div v-if="isNavigationIndicatorVisible" class="app-header__progress" aria-hidden="true" />
-        <LoadingStatus :is-active="isNavigationIndicatorVisible" text="Загрузка страницы…" />
+        <LoadingStatus :is-active="isNavigationIndicatorVisible" text="Загрузка раздела…" />
     </header>
 </template>
 
@@ -203,17 +203,12 @@ watch(
     }
 }
 
-/* Бегущий отрезок при уменьшенном движении замер бы за краем: полоса становится сплошной и медленно меняет яркость */
-@keyframes app-header-progress-pulse {
-    50% {
-        opacity: 0.45;
-    }
-}
-
+/* Бегущий отрезок при уменьшенном движении замер бы за краем: полоса становится сплошной и медленно меняет яркость,
+   как спиннеры (loading-pulse в main.css) */
 @media (prefers-reduced-motion: reduce) {
     .app-header__progress::before {
         width: 100%;
-        animation: app-header-progress-pulse 2s ease-in-out infinite !important;
+        animation: loading-pulse 2s ease-in-out infinite !important;
     }
 }
 
@@ -402,7 +397,8 @@ watch(
     }
 }
 
-/* Уже 360 px логотип с названием, промежуток и кнопка «Меню» не помещались в строку, и кнопка уходила под логотип */
+/* При ширине меньше 360 px логотип с названием, промежуток и кнопка «Меню» не помещались в строку, и кнопка уходила
+   под логотип */
 @media (max-width: 22.4375rem) {
     .brand__title {
         font-size: 0.9375rem;

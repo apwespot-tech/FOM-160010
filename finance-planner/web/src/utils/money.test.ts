@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+    allowBreaksBetweenGroups,
     COLUMN_GROUPING_DIGITS,
     formatMoney,
     groupThousands,
@@ -44,6 +45,19 @@ describe("formatMoney", () => {
 
     it("returns text that is not an amount unchanged", () => {
         expect(formatMoney("нет данных", "RUB")).toBe("нет данных");
+    });
+});
+
+describe("allowBreaksBetweenGroups", () => {
+    it("lets a long sum break only between digit groups and keeps the currency with the last group", () => {
+        const text = formatMoney("-999999999999.99", "RUB");
+
+        expect(allowBreaksBetweenGroups(text)).toBe(`${MINUS_SIGN}999 999 999 999.99${NON_BREAKING_SPACE}₽`);
+    });
+
+    it("leaves a short sum and a currency code as they are", () => {
+        expect(allowBreaksBetweenGroups(formatMoney("1250.50", "RUB"))).toBe(spaced("1250.50_₽"));
+        expect(allowBreaksBetweenGroups(formatMoney("300.00", "USD"))).toBe(spaced("300.00_USD"));
     });
 });
 

@@ -17,7 +17,7 @@ import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { ApiError, describeError } from "../services/apiClient";
 import type { Account } from "../types/ledger";
 import { FOREIGN_BALANCE_NOTE, isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
-import { formatMoney } from "../utils/money";
+import { allowBreaksBetweenGroups, formatMoney } from "../utils/money";
 
 const SKELETON_CARD_COUNT = 3;
 // Подписи итоговой карточки и группы заглушка показывает настоящим текстом, как и готовая страница
@@ -191,7 +191,7 @@ function confirmRemoval(account: Account): void {
 
             <section class="total-card" :aria-label="TOTAL_BALANCE_LABEL">
                 <p class="total-card__label">{{ TOTAL_BALANCE_LABEL }}</p>
-                <p class="total-card__amount money">{{ totalBalanceText }}</p>
+                <p class="total-card__amount money">{{ allowBreaksBetweenGroups(totalBalanceText) }}</p>
                 <p v-if="archivedAccounts.length > 0" class="total-card__hint">С учётом счетов в архиве</p>
                 <p v-if="hasForeignAccounts" class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
             </section>
@@ -270,9 +270,9 @@ function confirmRemoval(account: Account): void {
     font-size: 2rem;
     font-weight: 700;
     line-height: 1.2;
-    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
     white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .total-card__hint {

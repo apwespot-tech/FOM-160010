@@ -5,7 +5,7 @@ import { computed, toRef } from "vue";
 
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Goal } from "../types/planning";
-import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { allowBreaksBetweenGroups, formatMoney, NON_BREAKING_SPACE } from "../utils/money";
 import { choosePluralForm, MONTH_FORMS } from "../utils/plurals";
 
 // Цели API ведёт в рублях
@@ -72,7 +72,7 @@ function requestRemoval(): void {
         </header>
 
         <p class="goal-card__amounts">
-            <span class="goal-card__current money">{{ currentText }}</span>
+            <span class="goal-card__current money">{{ allowBreaksBetweenGroups(currentText) }}</span>
             <span class="goal-card__target"> из <span class="money">{{ targetText }}</span></span>
         </p>
 
@@ -168,9 +168,9 @@ function requestRemoval(): void {
 .goal-card__current {
     font-size: 1.375rem;
     font-weight: 700;
-    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку */
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
     white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .goal-card__target {

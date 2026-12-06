@@ -16,9 +16,9 @@ import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/
 import type { Account } from "../types/ledger";
 import type { Goal, GoalValues } from "../types/planning";
 import { describeAccountWithBalance } from "../utils/accountOptions";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { RUBLE_CURRENCY } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
-import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";

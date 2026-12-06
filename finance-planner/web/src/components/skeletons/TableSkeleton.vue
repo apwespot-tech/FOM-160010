@@ -193,7 +193,7 @@ function listButtons(column: TableSkeletonColumn): number[] {
     }
 }
 
-/* Уже 360 px кнопки строк операций 2.25rem, у правил колонок меньше, и кнопки остаются 2.75rem */
+/* При ширине меньше 360 px кнопки строк операций 2.25rem, у правил колонок меньше, и кнопки остаются 2.75rem */
 @media (max-width: 22.4375rem) {
     .table-skeleton:not(.table-skeleton--compact) .table-skeleton__button {
         width: 2.25rem;

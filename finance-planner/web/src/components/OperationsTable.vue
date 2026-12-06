@@ -10,7 +10,7 @@ import type { Account, Category, Operation, OperationKind, OperationSort } from 
 import { RUBLE_CURRENCY } from "../utils/currencies";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
 import { describeCurrency, groupThousands, NON_BREAKING_SPACE } from "../utils/money";
-import { scrollToStartIfHidden } from "../utils/scrolling";
+import { hasKeyboardFocusWithin, scrollToStartIfHidden } from "../utils/scrolling";
 
 const DATE_FIELD = "date";
 const ASCENDING_ORDER = 1;
@@ -137,13 +137,15 @@ function readTransferRemovalLabel(operation: Operation): string {
     return `Удалить перевод целиком: ${direction} от ${operation.date} на ${readAmountText(operation)}, счёт ${readAccountName(operation)}`;
 }
 
-// Переключатель страниц стоит под таблицей: без прокрутки после «Следующая страница» на экране остался бы конец новой страницы
+// Переключатель страниц стоит под таблицей: без прокрутки после «Следующая страница» на экране остался бы конец новой
+// страницы. С клавиатуры окно остаётся на месте: прокрутка увела бы кнопку с фокусом за край окна, а следующий Tab
+// вернул бы окно вниз
 function changePage(event: DataTablePageEvent): void {
     emit("page", event.page + 1, event.rows);
 
     const tableElement: unknown = table.value?.$el;
 
-    if (tableElement instanceof HTMLElement) {
+    if (tableElement instanceof HTMLElement && !hasKeyboardFocusWithin(tableElement)) {
         scrollToStartIfHidden(tableElement);
     }
 }
@@ -209,8 +211,10 @@ function requestTransferRemoval(operation: Operation): void {
                             <span class="visually-hidden">, по периодическому правилу</span>
                         </span>
                     </span>
-                    <span class="operations-table__details money">
-                        {{ data.date }}<span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
+                    <!-- Пометка правила может уйти на следующую строку: неразрывная вместе с датой, она не давала колонке
+                         сузиться, и на 360 px кнопки строк уходили под прокрутку -->
+                    <span class="operations-table__details">
+                        <span class="money">{{ data.date }}</span><span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
                     </span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
                     <span v-if="data.note" class="operations-table__details operations-table__note-line" :title="data.note">{{ data.note }}</span>
@@ -383,10 +387,13 @@ function requestTransferRemoval(operation: Operation): void {
     white-space: nowrap;
 }
 
+/* Заметка в узкой вёрстке не задаёт ширину колонки: строка занимает ширину, которую дали категория, дата и счёт,
+   и обрезается многоточием. Без contain длинная заметка растягивала колонку и выталкивала кнопки строки за край */
 .operations-table__note-line {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    contain: inline-size;
 }
 
 .operations-table :deep(.operations-table__amount-header) .p-datatable-column-header-content {
@@ -473,10 +480,6 @@ function requestTransferRemoval(operation: Operation): void {
         padding: 0.625rem 0.125rem;
     }
 
-    .operations-table__note-line {
-        max-width: 8rem;
-    }
-
     .operations-table__amount {
         font-size: 0.875rem;
     }
@@ -486,7 +489,7 @@ function requestTransferRemoval(operation: Operation): void {
     }
 
     /* На телефоне кнопки строк 2.75rem: в крупную цель пальцем попасть легче. Высота задана вместе с шириной, иначе
-       правило PrimeVue для круглой кнопки-значка оставляло овал 28 на 32 px */
+       правило PrimeVue для круглой кнопки-значка оставляло овал 28×32 px */
     .operations-table__actions :deep(.p-button.p-button-icon-only) {
         width: 2.75rem;
         height: 2.75rem;
@@ -497,7 +500,8 @@ function requestTransferRemoval(operation: Operation): void {
     }
 }
 
-/* Уже 360 px шестизначная сумма и две кнопки по 2.75rem не помещаются в строку: кнопки 2.25rem, это выше минимума WCAG в 24 px */
+/* При ширине меньше 360 px шестизначная сумма и две кнопки по 2.75rem не помещаются в строку: кнопки 2.25rem, это выше
+   минимума WCAG в 24 px */
 @media (max-width: 22.4375rem) {
     .operations-table__actions :deep(.p-button.p-button-icon-only) {
         width: 2.25rem;
