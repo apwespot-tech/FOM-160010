@@ -1,27 +1,31 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MINUS_SIGN } from "./money";
-import { describeUtcOffset, listTimeZoneOptions } from "./timeZones";
+import { describeUtcOffsets, listTimeZoneOptions } from "./timeZones";
 
+const YEAR = 2026;
 const WINTER_MOMENT = new Date("2026-12-06T12:00:00Z");
-const SUMMER_MOMENT = new Date("2026-07-06T12:00:00Z");
 
-describe("describeUtcOffset", () => {
+describe("describeUtcOffsets", () => {
     it.each([
         ["Asia/Yekaterinburg", "UTC+5"],
         ["Asia/Kolkata", "UTC+5:30"],
-        ["Europe/London", "UTC+0"],
-        ["America/St_Johns", `UTC${MINUS_SIGN}3:30`],
-    ])("gives %s as %s in winter", (timeZone, expected) => {
-        expect(describeUtcOffset(timeZone, WINTER_MOMENT)).toBe(expected);
+        ["UTC", "UTC+0"],
+    ])("gives one offset for %s, where clocks are not changed", (timeZone, expected) => {
+        expect(describeUtcOffsets(timeZone, YEAR)).toBe(expected);
     });
 
-    it("follows daylight saving time", () => {
-        expect(describeUtcOffset("Europe/London", SUMMER_MOMENT)).toBe("UTC+1");
+    it.each([
+        ["Europe/Helsinki", "UTC+2, летом UTC+3"],
+        ["Europe/London", "UTC+0, летом UTC+1"],
+        ["America/St_Johns", `UTC${MINUS_SIGN}3:30, летом UTC${MINUS_SIGN}2:30`],
+        ["Australia/Sydney", "UTC+10, летом UTC+11"],
+    ])("gives both offsets for %s, where clocks are changed", (timeZone, expected) => {
+        expect(describeUtcOffsets(timeZone, YEAR)).toBe(expected);
     });
 
     it("gives no offset for a zone the browser does not know", () => {
-        expect(describeUtcOffset("Mars/Olympus_Mons", WINTER_MOMENT)).toBeNull();
+        expect(describeUtcOffsets("Mars/Olympus_Mons", YEAR)).toBeNull();
     });
 });
 
@@ -58,8 +62,8 @@ describe("listTimeZoneOptions", () => {
         const options = listTimeZoneOptions("America/St_Johns", WINTER_MOMENT);
         const stJohns = options.find((option) => option.value === "America/St_Johns");
 
-        expect(stJohns?.label).toBe(`America/St_Johns (UTC${MINUS_SIGN}3:30)`);
-        expect(stJohns?.searchText).toBe("America/St_Johns (UTC-3:30)");
+        expect(stJohns?.label).toBe(`America/St_Johns (UTC${MINUS_SIGN}3:30, летом UTC${MINUS_SIGN}2:30)`);
+        expect(stJohns?.searchText).toBe("America/St_Johns (UTC-3:30, летом UTC-2:30)");
     });
 
     it("keeps the current zone of the user even without an offset", () => {
