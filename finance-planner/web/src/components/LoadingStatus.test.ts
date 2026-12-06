@@ -23,4 +23,12 @@ describe("LoadingStatus", () => {
         await wrapper.setProps({ isActive: false });
         expect(status.text()).toBe("");
     });
+
+    it("can serve as the visible caption of a spinner", () => {
+        const wrapper = mount(LoadingStatus, { props: { isActive: true, text: "Загрузка…", isTextVisible: true } });
+        const status = wrapper.get("[role=status]");
+
+        expect(status.text()).toBe("Загрузка…");
+        expect(status.classes()).not.toContain("visually-hidden");
+    });
 });

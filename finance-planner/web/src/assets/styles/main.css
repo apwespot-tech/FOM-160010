@@ -268,4 +268,17 @@ a:focus-visible {
         scroll-behavior: auto !important;
         transition-duration: 0.01ms !important;
     }
+
+    /* Без вращения спиннер в кнопке, таблице, списке и на стартовом экране замер бы дугой, похожей на зависание.
+       Вместо вращения он медленно меняет яркость: смена яркости не движение, а работа остаётся заметной */
+    .p-icon-spin,
+    .p-progressspinner-spin {
+        animation: loading-pulse 2s ease-in-out infinite !important;
+    }
+}
+
+@keyframes loading-pulse {
+    50% {
+        opacity: 0.45;
+    }
 }

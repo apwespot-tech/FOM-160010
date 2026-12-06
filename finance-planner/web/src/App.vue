@@ -51,8 +51,10 @@ router
     </main>
 
     <main v-else class="app-content app-content--starting" aria-label="Загрузка">
-        <LoadingStatus :is-active="isStartIndicatorVisible" text="Загрузка…" />
-        <ProgressSpinner v-if="isStartIndicatorVisible" class="app-content__spinner" stroke-width="4" />
+        <div class="app-content__start">
+            <ProgressSpinner v-if="isStartIndicatorVisible" class="app-content__spinner" stroke-width="4" />
+            <LoadingStatus class="app-content__caption" :is-active="isStartIndicatorVisible" text="Загрузка…" is-text-visible />
+        </div>
     </main>
 </template>
 
@@ -74,9 +76,21 @@ router
     place-items: center;
 }
 
+.app-content__start {
+    display: grid;
+    justify-items: center;
+    gap: 0.75rem;
+}
+
 .app-content__spinner {
     width: 3rem;
     height: 3rem;
+}
+
+/* Подпись объясняет спиннер и тогда, когда при уменьшенном движении он не вращается, а только меняет яркость */
+.app-content__caption {
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
 }
 
 @media (max-width: 40rem) {
