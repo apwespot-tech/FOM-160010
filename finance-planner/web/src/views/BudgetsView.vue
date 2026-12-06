@@ -11,7 +11,8 @@ import CategoriesDialog from "../components/CategoriesDialog.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import BudgetCardSkeleton from "../components/skeletons/BudgetCardSkeleton.vue";
-import { useBudgetMutations, useBudgetsQuery } from "../composables/useBudgets";
+import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefetch";
+import { useBudgetMutations, useBudgetsPrefetch, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
@@ -51,6 +52,9 @@ const isCategoriesDialogOpen = ref(false);
 const editedBudget = ref<Budget | null>(null);
 
 const { data, error, isError, isPending, refetch } = useBudgetsQuery(month);
+const isMonthLoaded = computed(() => data.value !== undefined);
+
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useBudgetsPrefetch());
 
 const budgets = computed(() => data.value?.items ?? []);
 const categories = computed(() => categoriesQuery.data.value ?? []);

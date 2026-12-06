@@ -16,14 +16,25 @@ interface BudgetCopy {
     targetMonth: string;
 }
 
+function buildBudgetsKey(month: string): readonly unknown[] {
+    return [...queryKeys.budgets, month];
+}
+
 export function useBudgetsQuery(month: Ref<string>) {
     // Месяц входит в ключ: при смене месяца список запрашивается заново, а уже открытые месяцы берутся из кэша
-    const queryKey = computed(() => [...queryKeys.budgets, month.value]);
+    const queryKey = computed(() => buildBudgetsKey(month.value));
 
     return useQuery({
         queryKey,
         queryFn: () => fetchBudgets(month.value),
     });
+}
+
+// Предзагрузка кладёт бюджеты месяца в кэш под тем же ключом, что и useBudgetsQuery
+export function useBudgetsPrefetch(): (month: string) => Promise<void> {
+    const queryClient = useQueryClient();
+
+    return (month: string) => queryClient.prefetchQuery({ queryKey: buildBudgetsKey(month), queryFn: () => fetchBudgets(month) });
 }
 
 export function useBudgetMutations() {

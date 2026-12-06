@@ -12,15 +12,16 @@ import ExpenseChartSkeleton from "../components/skeletons/ExpenseChartSkeleton.v
 import SkeletonText from "../components/skeletons/SkeletonText.vue";
 import SummaryListSkeleton from "../components/skeletons/SummaryListSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
+import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefetch";
 import { useCategoriesQuery } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
-import { useSummaryQuery } from "../composables/useSummary";
+import { buildMonthPeriod, useSummaryPrefetch, useSummaryQuery } from "../composables/useSummary";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/planning";
 import { describeExchangeDifference, FOREIGN_BALANCE_NOTE, isForeignCurrency } from "../utils/currencies";
 import { readTodayInTimeZone } from "../utils/dates";
-import { readMonthBounds, readMonthOfDate } from "../utils/months";
+import { readMonthOfDate } from "../utils/months";
 import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
 import { calculatePercent, calculateShare } from "../utils/progress";
 
@@ -49,13 +50,12 @@ const timeZone = computed(() => session.currentUser?.timeZone ?? FALLBACK_TIME_Z
 const currentMonth = computed(() => readMonthOfDate(readTodayInTimeZone(timeZone.value)));
 const month = ref(currentMonth.value);
 
-const period = computed<SummaryPeriod>(() => {
-    const bounds = readMonthBounds(month.value);
-
-    return { dateFrom: bounds.firstDay, dateTo: bounds.lastDay };
-});
+const period = computed<SummaryPeriod>(() => buildMonthPeriod(month.value));
 
 const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
+const isMonthLoaded = computed(() => data.value !== undefined);
+
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch());
 // Ссылка на бюджеты открывает тот же месяц, что выбран на сводке
 const budgetsRoute = computed(() => ({ name: BUDGETS_ROUTE_NAME, query: { month: month.value } }));
 
