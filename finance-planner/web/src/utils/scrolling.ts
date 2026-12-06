@@ -1,9 +1,7 @@
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+import { prefersReducedMotion } from "./motion";
 
-// Плавность, заданная из JavaScript, не подчиняется правилу main.css для уменьшенного движения, поэтому настройка
-// системы читается здесь
 export function readScrollBehavior(): ScrollBehavior {
-    return window.matchMedia(REDUCED_MOTION_QUERY).matches ? "auto" : "smooth";
+    return prefersReducedMotion() ? "auto" : "smooth";
 }
 
 // Фокус внутри элемента получен с клавиатуры: браузер показывает рамку фокуса только в этом случае, а при нажатии мышью нет

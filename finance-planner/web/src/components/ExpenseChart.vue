@@ -5,6 +5,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
 import type { ExpenseSlice } from "../types/planning";
 import { COLUMN_GROUPING_DIGITS, formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { prefersReducedMotion } from "../utils/motion";
 import { choosePluralForm } from "../utils/plurals";
 import type { PluralForms } from "../utils/plurals";
 
@@ -39,6 +40,8 @@ const CUTOUT = "58%";
 const TOOLTIP_BORDER_WIDTH_PX = 1;
 const TOOLTIP_CORNER_RADIUS_PX = 8;
 const TOOLTIP_PADDING_PX = 8;
+// Короткий отклик на наведение: заметен, но не задерживает чтение суммы
+const HOVER_ANIMATION_MS = 150;
 // Дательный падеж после «по»: «по 1 категории», «по 2 категориям», «по 5 категориям»
 const CATEGORY_DATIVE_FORMS: PluralForms = ["категории", "категориям", "категориям"];
 
@@ -68,20 +71,17 @@ function readSwatchStyle(row: LegendRow): Record<string, string> {
     return { background: `var(${row.colorVariable})` };
 }
 
-function formatSliceAmount(slice: ExpenseSlice): string {
-    return formatMoney(slice.amount, CHART_CURRENCY);
-}
-
-// Суммы в списке стоят столбцом, поэтому разряды делятся и у четырёхзначных: так они встают друг под другом
-function formatLegendAmount(row: LegendRow): string {
-    return formatMoney(row.amount, CHART_CURRENCY, { groupingDigits: COLUMN_GROUPING_DIGITS });
+// Суммы в списке стоят столбцом, поэтому разряды делятся и у четырёхзначных: так они встают друг под другом.
+// Подсказка над кольцом пишет сумму так же, иначе одно число рядом выглядело бы по-разному
+function formatChartAmount(slice: ExpenseSlice): string {
+    return formatMoney(slice.amount, CHART_CURRENCY, { groupingDigits: COLUMN_GROUPING_DIGITS });
 }
 
 // Заголовок подсказки Chart.js уже называет категорию, поэтому в строке под ним только сумма
 function describeTooltip(context: TooltipItem<"doughnut">): string {
     const slice = props.slices[context.dataIndex];
 
-    return slice === undefined ? "" : formatSliceAmount(slice);
+    return slice === undefined ? "" : formatChartAmount(slice);
 }
 
 // Размер сектора нужен только для рисунка, поэтому строка суммы переводится в число здесь, а на экран идут строки с сервера
@@ -113,12 +113,16 @@ function drawChart(): void {
         borderWidth: SLICE_GAP_PX,
     };
 
+    // Кольцо рисуется и обновляется сразу, а подсказка при наведении проявляется, гаснет и переезжает между секторами
+    // плавно: без этого она перескакивала мгновенно. При уменьшенном движении Chart.js ничего не анимирует
+    const hoverAnimation = { duration: prefersReducedMotion() ? 0 : HOVER_ANIMATION_MS };
+
     chart = new Chart(canvas.value, {
         type: "doughnut",
         data: { labels, datasets: [dataset] },
         options: {
-            // Данные на графике обновляются без анимации, а при prefers-reduced-motion анимации нет тем более
-            animation: false,
+            animation: { duration: 0 },
+            transitions: { active: { animation: hoverAnimation } },
             cutout: CUTOUT,
             maintainAspectRatio: true,
             responsive: true,
@@ -135,6 +139,8 @@ function drawChart(): void {
                     bodyFont: tooltipFont,
                     cornerRadius: TOOLTIP_CORNER_RADIUS_PX,
                     padding: TOOLTIP_PADDING_PX,
+                    animation: hoverAnimation,
+                    animations: { opacity: hoverAnimation },
                     callbacks: { label: describeTooltip },
                 },
             },
@@ -179,7 +185,7 @@ onUnmounted(() => {
             <li v-for="row in legendRows" :key="row.categoryId" class="expense-chart__row">
                 <span class="expense-chart__swatch" :style="readSwatchStyle(row)" aria-hidden="true" />
                 <span class="expense-chart__name" :title="row.name">{{ row.name }}</span>
-                <span class="expense-chart__amount money">{{ formatLegendAmount(row) }}</span>
+                <span class="expense-chart__amount money">{{ formatChartAmount(row) }}</span>
             </li>
         </ul>
     </div>
