@@ -1,8 +1,9 @@
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
-from ninja import Query, Router, Status
+from ninja import Query, Router, Schema, Status
 from ninja.pagination import PageNumberPagination, paginate
+from pydantic import Field
 
 from ledger import services
 from ledger.models import Account, Category, Operation, Transfer
@@ -33,12 +34,17 @@ OPERATION_ORDERINGS = {"-date": ("-date", "-id"), "date": ("date", "id")}
 
 
 class LedgerPagination(PageNumberPagination):
+    class Input(Schema):
+        page: int = Field(1, ge=1)
+        # Размер больше предела отклоняется, а не урезается молча: контракт строгий, как у лишнего поля в теле запроса
+        page_size: int | None = Field(None, ge=1, le=LIST_MAX_PAGE_SIZE)
+
     # Страница за концом списка отдаёт пустой список без запроса строк: огромный номер страницы
     # иначе превратился бы в OFFSET больше bigint, и PostgreSQL ответил бы ошибкой
     def paginate_queryset(
         self,
         queryset: QuerySet,
-        pagination: PageNumberPagination.Input,
+        pagination: Input,
         request: HttpRequest,
         **params: object,
     ) -> dict[str, object]:

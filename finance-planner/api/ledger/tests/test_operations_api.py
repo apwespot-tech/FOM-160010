@@ -239,11 +239,11 @@ def test_list_operations_is_paged(send_json: JsonSender, query: str, expected_co
 
 
 @pytest.mark.usefixtures("signed_in_user")
-def test_page_size_above_limit_is_cut_to_maximum(send_json: JsonSender, card_account: Account, groceries: Category) -> None:
+def test_page_size_at_limit_returns_full_page(send_json: JsonSender, card_account: Account, groceries: Category) -> None:
     operation_count = MAX_PAGE_SIZE + 5
     operations = [build_unsaved_expense(card_account, groceries) for _ in range(operation_count)]
     Operation.objects.bulk_create(operations)
-    response = send_json("GET", f"{OPERATIONS_URL}?page_size=500")
+    response = send_json("GET", f"{OPERATIONS_URL}?page_size={MAX_PAGE_SIZE}")
 
     assert response.status_code == HTTPStatus.OK
     assert response.json()["count"] == operation_count
@@ -253,7 +253,12 @@ def test_page_size_above_limit_is_cut_to_maximum(send_json: JsonSender, card_acc
 @pytest.mark.usefixtures("signed_in_user")
 @pytest.mark.parametrize(
     ("query", "expected_error"),
-    [("?page=0", ("page", "greater_than_equal")), ("?page_size=0", ("page_size", "greater_than_equal"))],
+    [
+        ("?page=0", ("page", "greater_than_equal")),
+        ("?page_size=0", ("page_size", "greater_than_equal")),
+        (f"?page_size={MAX_PAGE_SIZE + 1}", ("page_size", "less_than_equal")),
+    ],
+    ids=["zero-page", "zero-page-size", "page-size-above-limit"],
 )
 def test_list_operations_rejects_bad_page(send_json: JsonSender, query: str, expected_error: tuple[str, str]) -> None:
     response = send_json("GET", f"{OPERATIONS_URL}{query}")
