@@ -26,6 +26,8 @@ function toOperation(body: OperationBody): Operation {
         note: body.note,
         transferId: body.transfer_id,
         recurringRuleId: body.recurring_rule_id,
+        exchangeRate: body.exchange_rate,
+        amountRub: body.amount_rub,
         createdAt: body.created_at,
     };
 }

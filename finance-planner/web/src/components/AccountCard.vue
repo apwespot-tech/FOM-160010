@@ -4,8 +4,11 @@ import { computed, toRef } from "vue";
 
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Account } from "../types/ledger";
+import { isForeignCurrency, ROUBLE_CURRENCY } from "../utils/currencies";
 import { ACCOUNT_KIND_LABELS } from "../utils/ledgerLabels";
 import { formatMoney } from "../utils/money";
+
+const MISSING_RATE_DATE = "нет данных";
 
 const props = defineProps<{
     account: Account;
@@ -20,6 +23,14 @@ const emit = defineEmits<{
 const kindLabel = computed(() => ACCOUNT_KIND_LABELS[props.account.kind]);
 const balanceText = computed(() => formatMoney(props.account.balance, props.account.currency));
 const initialBalanceText = computed(() => formatMoney(props.account.initialBalance, props.account.currency));
+const isForeign = computed(() => isForeignCurrency(props.account.currency));
+const rubBalanceText = computed(() => formatMoney(props.account.balanceRub, ROUBLE_CURRENCY));
+// Рядом с рублёвым эквивалентом стоит дата курса: без неё сумма читалась бы как точная на сегодня
+const rateDateText = computed(() => {
+    const rateDate = props.account.rateDate ?? MISSING_RATE_DATE;
+
+    return `по курсу Банка России на ${rateDate}`;
+});
 const editLabel = computed(() => `Изменить счёт «${props.account.name}»`);
 const removeLabel = computed(() => `Удалить счёт «${props.account.name}»`);
 const cardClasses = computed(() => ({ "account-card--archived": props.account.isArchived }));
@@ -43,6 +54,10 @@ function requestRemoval(): void {
         </header>
 
         <p class="account-card__balance money">{{ balanceText }}</p>
+        <p v-if="isForeign" class="account-card__rub">
+            <span class="money">≈ {{ rubBalanceText }}</span>
+            <span>{{ rateDateText }}</span>
+        </p>
         <p class="account-card__meta">
             <span>Начальный остаток</span>
             <span class="money">{{ initialBalanceText }}</span>
@@ -109,6 +124,15 @@ function requestRemoval(): void {
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
+}
+
+.account-card__rub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    margin-top: -0.5rem;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
 }
 
 .account-card__meta {

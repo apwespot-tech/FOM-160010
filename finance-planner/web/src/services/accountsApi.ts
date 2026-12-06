@@ -15,6 +15,8 @@ export function toAccount(body: AccountBody): Account {
         currency: body.currency,
         initialBalance: body.initial_balance,
         balance: body.balance,
+        balanceRub: body.balance_rub,
+        rateDate: body.rate_date,
         isArchived: body.is_archived,
         createdAt: body.created_at,
     };
@@ -32,7 +34,7 @@ export async function fetchAccounts(): Promise<AccountList> {
 export async function createAccount(input: AccountCreateInput): Promise<Account> {
     const body = await requestJson<AccountBody>(ACCOUNTS_ENDPOINT, {
         method: "POST",
-        body: { name: input.name, kind: input.kind, initial_balance: input.initialBalance },
+        body: { name: input.name, kind: input.kind, currency: input.currency, initial_balance: input.initialBalance },
     });
 
     return toAccount(body);

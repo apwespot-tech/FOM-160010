@@ -8,14 +8,17 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from currencies.models import ExchangeRate
 from ledger.models import Category, Operation, RecurringRule, RuleFrequency, WEEK_DAY_RANGE
 from ledger.services import (
     ACCOUNT_CURRENCY_MISMATCH_MESSAGE,
     CATEGORY_NOT_FOUND_MESSAGE,
     check_selected_account,
     FieldErrors,
+    find_fixed_rate,
     find_own_account,
     find_visible_category,
+    LedgerRuleError,
     lock_own_accounts,
 )
 from recurring.schedule import find_first_plan_date, find_next_plan_date
@@ -33,6 +36,7 @@ WEEK_DAY_MESSAGE = "День недели от 1 до 7, где 1 значит �
 END_BEFORE_START_MESSAGE = "Конец срока не может быть раньше начала"
 NO_PLAN_DATES_MESSAGE = "В сроке правила нет ни одной плановой даты, начиная с сегодняшнего дня"
 RULE_CATEGORY_KIND_MESSAGE = "Категорию правила можно сменить только на категорию того же вида"
+RULE_RATE_MISSING_MESSAGE = "Курса валюты счёта на плановую дату нет"
 
 
 class RecurringRuleError(Exception):
@@ -105,7 +109,18 @@ def is_duplicate_plan_date(error: IntegrityError) -> bool:
     return getattr(diagnostics, "constraint_name", None) == UNIQUE_RULE_DATE_CONSTRAINT
 
 
+def find_rule_rate(rule: RecurringRule, planned_date: date) -> ExchangeRate | None:
+    # Операция правила по счёту в валюте фиксирует курс на плановую дату, как операция, записанная вручную. Если курса нет,
+    # правило не применяется: в запросе это ошибка у счёта, в планировщике запись в журнал и повтор при следующем запуске
+    try:
+        return find_fixed_rate(rule.account.currency, planned_date)
+    except LedgerRuleError as error:
+        raise RecurringRuleError([("account_id", RULE_RATE_MISSING_MESSAGE)]) from error
+
+
 def create_rule_operation(rule: RecurringRule, planned_date: date) -> bool:
+    exchange_rate = find_rule_rate(rule, planned_date)
+
     # Операция пишется в точке сохранения: нарушение уникальности откатывает только её, а не всю транзакцию правила
     try:
         with transaction.atomic():
@@ -119,6 +134,7 @@ def create_rule_operation(rule: RecurringRule, planned_date: date) -> bool:
                 note=rule.name,
                 recurring_rule=rule,
                 planned_date=planned_date,
+                exchange_rate=exchange_rate,
             )
     except IntegrityError as error:
         # Параллельные запуски выстраивает в очередь блокировка строки правила, и второй видит уже сдвинутую next_date.

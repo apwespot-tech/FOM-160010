@@ -10,6 +10,8 @@ const ACCOUNT: Account = {
     currency: "RUB",
     initialBalance: "15000.00",
     balance: "14200.00",
+    balanceRub: "14200.00",
+    rateDate: null,
     isArchived: false,
     createdAt: "2026-11-27T08:00:00Z",
 };
@@ -24,6 +26,8 @@ const OPERATION: Operation = {
     note: "Продукты на неделю",
     transferId: null,
     recurringRuleId: null,
+    exchangeRate: null,
+    amountRub: "1250.50",
     createdAt: "2026-11-27T08:05:00Z",
 };
 

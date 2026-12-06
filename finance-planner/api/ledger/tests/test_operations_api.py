@@ -71,6 +71,8 @@ def test_create_operation(send_json: JsonSender, card_account: Account, grocerie
         "note": "Продукты на неделю",
         "transfer_id": None,
         "recurring_rule_id": None,
+        "exchange_rate": None,
+        "amount_rub": "1250.50",
     }
 
     assert response.status_code == HTTPStatus.CREATED

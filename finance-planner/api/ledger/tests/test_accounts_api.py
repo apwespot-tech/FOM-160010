@@ -5,7 +5,7 @@ import pytest
 
 from finance_planner.testing import JsonSender
 from ledger.models import Account, Category
-from ledger.tests.factories import make_account, make_operation, make_transfer, read_errors, read_messages
+from ledger.tests.factories import make_account, make_operation, make_transfer, read_errors
 from users.models import User
 
 pytestmark = pytest.mark.django_db
@@ -103,15 +103,6 @@ def test_create_account_requires_kind(send_json: JsonSender) -> None:
 
     assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
     assert read_errors(response) == [("kind", "missing")]
-
-
-@pytest.mark.usefixtures("signed_in_user")
-def test_create_account_in_foreign_currency_is_rejected(send_json: JsonSender) -> None:
-    response = send_json("POST", ACCOUNTS_URL, {"name": "Доллары", "kind": "cash", "currency": "USD"})
-
-    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-    assert read_errors(response) == [("currency", "planner_rule")]
-    assert read_messages(response) == {"currency": "Пока счёт можно открыть только в рублях"}
 
 
 def test_list_accounts_returns_balances_and_total(

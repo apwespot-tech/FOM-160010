@@ -15,6 +15,7 @@ export async function fetchSummary(period: SummaryPeriod): Promise<Summary> {
         incomeTotal: body.income_total,
         expenseTotal: body.expense_total,
         expensesByCategory: body.expenses_by_category.map((item) => ({ categoryId: item.category_id, amount: item.amount })),
+        exchangeDifference: body.exchange_difference,
         budgets: body.budgets.map(toBudget),
         goals: body.goals.map(toGoal),
     };

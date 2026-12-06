@@ -7,7 +7,16 @@ from django.db import models
 from django.db.models import BooleanField, ExpressionWrapper, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
-from ledger.models import Account, build_money_field, Category, MONEY_DECIMAL_PLACES, MONEY_MAX_DIGITS, Operation, OperationKind
+from ledger.models import (
+    Account,
+    build_money_field,
+    build_rub_amount,
+    Category,
+    MONEY_DECIMAL_PLACES,
+    MONEY_MAX_DIGITS,
+    Operation,
+    OperationKind,
+)
 from planning.months import next_month_start
 
 GOAL_NAME_MAX_LENGTH = 100
@@ -18,15 +27,16 @@ class BudgetQuerySet(models.QuerySet):
         return self.filter(user=user)
 
     def for_month(self, month_start: date) -> BudgetQuerySet:
-        # Потрачено не хранится: это расходы категории за месяц бюджета по всем счетам владельца. Границы месяца
-        # подставляются в подзапрос значениями, поэтому он идёт по индексу «пользователь и дата»
+        # Потрачено не хранится: это расходы категории за месяц бюджета по всем счетам владельца в рублях, у операции в валюте
+        # по её зафиксированному курсу. Границы месяца подставляются в подзапрос значениями, поэтому он идёт по индексу
+        # «пользователь и дата»
         month_end = next_month_start(month_start)
 
         monthly_expenses = (
             Operation.objects
             .filter(user=OuterRef("user"), category=OuterRef("category"), kind=OperationKind.EXPENSE, date__gte=month_start, date__lt=month_end)
             .values("category")
-            .annotate(total=Sum("amount"))
+            .annotate(total=Sum(build_rub_amount()))
             .values("total")
         )
 

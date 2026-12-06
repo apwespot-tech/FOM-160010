@@ -22,7 +22,8 @@ import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS, isCategoryKind } from "../utils/ledgerLabels";
-import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { ROUBLE_CURRENCY } from "../utils/currencies";
+import { describeCurrency, isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 
 interface OperationForm {
     kind: CategoryKind;
@@ -95,6 +96,8 @@ const kindFact = computed(() => `Вид: ${CATEGORY_KIND_LABELS[form.kind]}. В�
 const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
 const noteDescription = computed(() => describeInput(NOTE_INPUT_ID, "note"));
+const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
+const amountLabel = computed(() => `Сумма, ${describeCurrency(readSelectedCurrency())}`);
 
 // Поля выбора и календарь PrimeVue передают связи с подсказкой и ошибкой своему фокусируемому элементу через pass-through.
 // При правке первым идёт счёт, поэтому фокус при открытии ставится на него
@@ -105,10 +108,12 @@ const accountPassThrough = computed(() => ({
 const categoryPassThrough = computed(() => ({ label: describeInput(CATEGORY_INPUT_ID, "category_id", { isRequired: true }) }));
 const datePassThrough = computed(() => ({ pcInputText: { root: describeInput(DATE_INPUT_ID, "date", { hasHint: true, isRequired: true }) } }));
 
-// Архивный счёт нельзя выбрать заново, но уже записанная на нём операция остаётся на нём
+// Архивный счёт нельзя выбрать заново, но уже записанная на нём операция остаётся на нём. Сумма записана в валюте счёта,
+// поэтому при правке предлагаются только счета в той же валюте
 const accountOptions = computed<SelectOption[]>(() => {
     const currentAccountId = props.operation?.accountId ?? null;
-    const selectableAccounts = props.accounts.filter((account) => !account.isArchived || account.id === currentAccountId);
+    const currentCurrency = currentAccountId === null ? null : accountsById.value.get(currentAccountId)?.currency;
+    const selectableAccounts = props.accounts.filter((account) => isSelectableAccount(account, currentAccountId, currentCurrency));
 
     return selectableAccounts.map((account) => ({ value: account.id, label: describeAccount(account) }));
 });
@@ -118,6 +123,24 @@ const categoryOptions = computed<SelectOption[]>(() => {
 
     return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
 });
+
+function isSelectableAccount(account: Account, currentAccountId: number | null, currentCurrency: string | null | undefined): boolean {
+    if (account.id === currentAccountId) {
+        return true;
+    }
+
+    const hasSuitableCurrency = currentCurrency === null || currentCurrency === undefined || account.currency === currentCurrency;
+
+    return !account.isArchived && hasSuitableCurrency;
+}
+
+function readSelectedCurrency(): string {
+    if (form.accountId === null) {
+        return ROUBLE_CURRENCY;
+    }
+
+    return accountsById.value.get(form.accountId)?.currency ?? ROUBLE_CURRENCY;
+}
 
 function describeAccount(account: Account): string {
     if (account.isArchived) {
@@ -356,7 +379,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
-            <FormField label="Сумма, ₽" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
+            <FormField :label="amountLabel" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
                 <InputText
                     :id="AMOUNT_INPUT_ID"
                     v-model="form.amount"

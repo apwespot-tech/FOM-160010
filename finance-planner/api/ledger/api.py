@@ -67,8 +67,8 @@ transfers_router = Router(tags=["Переводы"])
 
 @accounts_router.get("", response={200: AccountListOut}, summary="Счета с балансами и общий баланс")
 def list_accounts(request: HttpRequest) -> dict[str, object]:
-    accounts = list(Account.objects.for_user(request.user).with_balance().order_by("id"))
-    total_balance = services.sum_balances(accounts)
+    accounts = services.list_accounts_with_balances(request.user)
+    total_balance = services.sum_rub_balances(accounts)
 
     return {"items": accounts, "total_balance": total_balance}
 
@@ -89,8 +89,10 @@ def create_account(request: HttpRequest, payload: AccountCreateInput) -> Status[
 @accounts_router.get("/{account_id}", response={200: AccountOut}, summary="Один счёт")
 def read_account(request: HttpRequest, account_id: int) -> Account:
     accounts = Account.objects.for_user(request.user).with_balance()
+    account = get_object_or_404(accounts, id=account_id)
+    services.attach_rub_balances([account])
 
-    return get_object_or_404(accounts, id=account_id)
+    return account
 
 
 @accounts_router.patch("/{account_id}", response={200: AccountOut}, summary="Изменить счёт или перенести в архив")
@@ -144,7 +146,8 @@ def delete_category(request: HttpRequest, category_id: int) -> Status[None]:
 @operations_router.get("", response=list[OperationOut], summary="История операций с фильтрами")
 @paginate(LedgerPagination, page_size=LIST_PAGE_SIZE, max_page_size=LIST_MAX_PAGE_SIZE)
 def list_operations(request: HttpRequest, filters: Query[OperationFilter], sort: OperationSort = "-date") -> QuerySet[Operation]:
-    operations = filters.filter(Operation.objects.for_user(request.user))
+    # Курс операции нужен для рублёвого эквивалента в каждой строке, поэтому он читается тем же запросом
+    operations = filters.filter(Operation.objects.for_user(request.user).select_related("exchange_rate"))
     ordering = OPERATION_ORDERINGS[sort]
 
     return operations.order_by(*ordering)
@@ -167,12 +170,14 @@ def create_operation(request: HttpRequest, payload: OperationCreateInput) -> Sta
 
 @operations_router.get("/{operation_id}", response={200: OperationOut}, summary="Одна операция")
 def read_operation(request: HttpRequest, operation_id: int) -> Operation:
-    return get_object_or_404(Operation.objects.for_user(request.user), id=operation_id)
+    operations = Operation.objects.for_user(request.user).select_related("exchange_rate")
+
+    return get_object_or_404(operations, id=operation_id)
 
 
 @operations_router.patch("/{operation_id}", response={200: OperationOut}, summary="Изменить доход или расход")
 def update_operation(request: HttpRequest, operation_id: int, payload: OperationUpdateInput) -> Operation:
-    operations = Operation.objects.for_user(request.user).select_related("account")
+    operations = Operation.objects.for_user(request.user).select_related("account", "exchange_rate")
     operation = get_object_or_404(operations, id=operation_id)
     changes = payload.model_dump(exclude_unset=True)
 

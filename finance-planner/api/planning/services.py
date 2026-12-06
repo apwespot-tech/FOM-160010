@@ -10,15 +10,23 @@ from ledger.models import (
     Account,
     AccountKind,
     build_money_field,
+    build_rub_amount,
     Category,
     CategoryKind,
-    DECREASING_OPERATION_KINDS,
     DEFAULT_CURRENCY,
-    INCREASING_OPERATION_KINDS,
     Operation,
     OperationKind,
+    Transfer,
 )
-from ledger.services import CATEGORY_NOT_FOUND_MESSAGE, check_selected_account, FieldErrors, find_own_account, find_visible_category
+from ledger.services import (
+    CATEGORY_NOT_FOUND_MESSAGE,
+    check_selected_account,
+    FieldErrors,
+    find_own_account,
+    find_visible_category,
+    list_accounts_with_balances,
+    sum_rub_balances,
+)
 from planning.models import Budget, Goal
 from planning.months import count_months_between, first_day_of_month, next_month_start
 from users.models import User
@@ -295,26 +303,22 @@ def build_zero_amount() -> Value:
 
 
 def sum_total_balance(user: User) -> Decimal:
-    # Общий баланс: начальные остатки всех счетов плюс движения по ним. Переводы между своими счетами сокращаются сами
-    initial_sum = Coalesce(Sum("initial_balance"), build_zero_amount())
-    initial_total = Account.objects.for_user(user).aggregate(total=initial_sum)["total"]
-    incoming_filter = Q(kind__in=INCREASING_OPERATION_KINDS)
-    outgoing_filter = Q(kind__in=DECREASING_OPERATION_KINDS)
-    incoming_sum = Coalesce(Sum("amount", filter=incoming_filter), build_zero_amount())
-    outgoing_sum = Coalesce(Sum("amount", filter=outgoing_filter), build_zero_amount())
-    movements = Operation.objects.for_user(user).aggregate(incoming=incoming_sum, outgoing=outgoing_sum)
+    # Общий баланс равен сумме балансов на странице счетов: остаток каждого счёта в валюте пересчитан в рубли по последнему
+    # курсу. Переводы между своими счетами сокращаются сами, а курсовая разница остаётся в остатках
+    accounts = list_accounts_with_balances(user)
 
-    return initial_total + movements["incoming"] - movements["outgoing"]
+    return sum_rub_balances(accounts)
 
 
 def sum_period_totals(user: User, date_from: date, date_to: date) -> dict[str, Decimal]:
-    # Переводы между своими счетами в доходы и расходы не входят: суммируются только два вида операций
+    # Переводы между своими счетами в доходы и расходы не входят: суммируются только два вида операций.
+    # Операция в валюте входит своим рублёвым эквивалентом по зафиксированному курсу
     period_operations = Operation.objects.for_user(user).filter(date__gte=date_from, date__lte=date_to)
 
     income_filter = Q(kind=OperationKind.INCOME)
     expense_filter = Q(kind=OperationKind.EXPENSE)
-    income_sum = Coalesce(Sum("amount", filter=income_filter), build_zero_amount())
-    expense_sum = Coalesce(Sum("amount", filter=expense_filter), build_zero_amount())
+    income_sum = Coalesce(Sum(build_rub_amount(), filter=income_filter), build_zero_amount())
+    expense_sum = Coalesce(Sum(build_rub_amount(), filter=expense_filter), build_zero_amount())
 
     return period_operations.aggregate(income_total=income_sum, expense_total=expense_sum)
 
@@ -322,9 +326,22 @@ def sum_period_totals(user: User, date_from: date, date_to: date) -> dict[str, D
 def list_expenses_by_category(user: User, date_from: date, date_to: date) -> list[dict[str, object]]:
     period_expenses = Operation.objects.for_user(user).filter(kind=OperationKind.EXPENSE, date__gte=date_from, date__lte=date_to)
 
-    category_totals = period_expenses.values("category_id").annotate(amount=Sum("amount")).order_by("-amount", "category_id")
+    category_totals = (
+        period_expenses
+        .values("category_id")
+        .annotate(amount=Sum(build_rub_amount()))
+        .order_by("-amount", "category_id")
+    )
 
     return list(category_totals)
+
+
+def sum_exchange_difference(user: User, date_from: date, date_to: date) -> Decimal:
+    # Курсовая разница хранится в переводе и в расходы не входит: сводка отдаёт её отдельной цифрой
+    period_transfers = Transfer.objects.for_user(user).filter(date__gte=date_from, date__lte=date_to)
+    difference_sum = Coalesce(Sum("exchange_difference"), build_zero_amount())
+
+    return period_transfers.aggregate(total=difference_sum)["total"]
 
 
 def build_summary(user: User, date_from: date, date_to: date) -> dict[str, object]:
@@ -339,6 +356,7 @@ def build_summary(user: User, date_from: date, date_to: date) -> dict[str, objec
         "income_total": period_totals["income_total"],
         "expense_total": period_totals["expense_total"],
         "expenses_by_category": list_expenses_by_category(user, date_from, date_to),
+        "exchange_difference": sum_exchange_difference(user, date_from, date_to),
         "budgets": list(Budget.objects.for_user(user).for_month(budget_month).order_by("id")),
         "goals": describe_goals(user),
     }

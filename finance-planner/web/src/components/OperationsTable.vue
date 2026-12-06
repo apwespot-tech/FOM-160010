@@ -7,8 +7,10 @@ import { computed } from "vue";
 
 import type { Account, Category, Operation, OperationKind, OperationSort } from "../types/ledger";
 import { formatOperationAmount, isDecreasingKind, OPERATION_KIND_LABELS } from "../utils/ledgerLabels";
+import { NON_BREAKING_SPACE } from "../utils/money";
 
 const DEFAULT_CURRENCY = "RUB";
+const RUB_CURRENCY = "RUB";
 const DATE_FIELD = "date";
 const ASCENDING_ORDER = 1;
 const DESCENDING_ORDER = -1;
@@ -61,6 +63,23 @@ function readAmountText(operation: Operation): string {
     const currencyCode = accountsById.value.get(operation.accountId)?.currency ?? DEFAULT_CURRENCY;
 
     return formatOperationAmount(operation.kind, operation.amount, currencyCode);
+}
+
+function readRubAmountText(operation: Operation): string {
+    return formatOperationAmount(operation.kind, operation.amountRub, RUB_CURRENCY);
+}
+
+// Курс зафиксирован в самой операции: подсказка показывает, по какому курсу и на какую дату посчитаны рубли
+function describeFixedRate(operation: Operation): string {
+    const rate = operation.exchangeRate;
+
+    if (rate === null) {
+        return "";
+    }
+
+    const currencyCode = accountsById.value.get(operation.accountId)?.currency ?? DEFAULT_CURRENCY;
+
+    return `Курс Банка России на ${rate.date}: ${rate.value}${NON_BREAKING_SPACE}₽ за ${rate.nominal}${NON_BREAKING_SPACE}${currencyCode}`;
 }
 
 function readAmountClass(operation: Operation): string {
@@ -192,6 +211,9 @@ function requestTransferRemoval(operation: Operation): void {
         <Column header="Сумма" header-class="operations-table__amount-header" body-class="operations-table__amount-cell">
             <template #body="{ data }">
                 <span :class="readAmountClass(data)">{{ readAmountText(data) }}</span>
+                <span v-if="data.exchangeRate" class="operations-table__rub money" :title="describeFixedRate(data)">
+                    ≈ {{ readRubAmountText(data) }}
+                </span>
             </template>
         </Column>
 
@@ -349,6 +371,13 @@ function requestTransferRemoval(operation: Operation): void {
     font-feature-settings: "tnum";
     font-variant-numeric: tabular-nums;
     font-weight: 600;
+    white-space: nowrap;
+}
+
+.operations-table__rub {
+    display: block;
+    color: var(--color-text-secondary);
+    font-size: 0.8125rem;
     white-space: nowrap;
 }
 

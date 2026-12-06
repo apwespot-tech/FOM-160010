@@ -5,6 +5,7 @@ export const queryKeys = {
     accounts: ["accounts"] as const,
     budgets: ["budgets"] as const,
     categories: ["categories"] as const,
+    exchangeRates: ["exchangeRates"] as const,
     goals: ["goals"] as const,
     operations: ["operations"] as const,
     rules: ["recurringRules"] as const,

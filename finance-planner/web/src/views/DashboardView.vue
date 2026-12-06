@@ -17,7 +17,7 @@ import { useSessionStore } from "../stores/session";
 import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/planning";
 import { readTodayInTimeZone } from "../utils/dates";
 import { readMonthBounds, readMonthOfDate } from "../utils/months";
-import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { formatMoney, isZeroAmount, NON_BREAKING_SPACE } from "../utils/money";
 import { calculatePercent, calculateShare } from "../utils/progress";
 
 // Сводка API считает все суммы в рублях
@@ -56,6 +56,10 @@ const hasAccounts = computed(() => (accountsQuery.data.value?.items.length ?? 0)
 const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", SUMMARY_CURRENCY));
 const incomeText = computed(() => formatMoney(data.value?.incomeTotal ?? "0.00", SUMMARY_CURRENCY));
 const expenseText = computed(() => formatMoney(data.value?.expenseTotal ?? "0.00", SUMMARY_CURRENCY));
+// Курсовая разница в расходы не входит: она видна отдельной строкой, только если за месяц были переводы между валютами
+const exchangeDifference = computed(() => data.value?.exchangeDifference ?? "0.00");
+const hasExchangeDifference = computed(() => !isZeroAmount(exchangeDifference.value));
+const exchangeDifferenceText = computed(() => formatMoney(exchangeDifference.value, SUMMARY_CURRENCY));
 const budgets = computed(() => data.value?.budgets ?? []);
 const goals = computed(() => data.value?.goals ?? []);
 
@@ -174,6 +178,9 @@ function retryLoading(): void {
                     <div class="summary-figure">
                         <p class="summary-figure__label">Расходы за месяц</p>
                         <p class="summary-figure__value money">{{ expenseText }}</p>
+                        <p v-if="hasExchangeDifference" class="summary-figure__hint">
+                            Курсовая разница <span class="money">{{ exchangeDifferenceText }}</span>, в расходы не входит
+                        </p>
                     </div>
                 </section>
 

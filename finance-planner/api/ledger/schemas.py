@@ -17,6 +17,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from currencies.schemas import RateValueOut
 from ledger.models import ACCOUNT_NAME_MAX_LENGTH, CATEGORY_NAME_MAX_LENGTH, DEFAULT_CURRENCY, NOTE_MAX_LENGTH
 from users.schemas import CurrencyCode, PlannerDate, StrictInput
 
@@ -121,6 +122,9 @@ class AccountOut(Schema):
     currency: str
     initial_balance: MoneyOut
     balance: MoneyOut
+    # Остаток в рублях по последнему загруженному курсу и дата этого курса. У рублёвого счёта даты курса нет
+    balance_rub: MoneyOut
+    rate_date: date | None
     is_archived: bool
     created_at: datetime
 
@@ -175,6 +179,12 @@ class OperationUpdateInput(StrictInput):
     note: NoteText = None
 
 
+class FixedRateOut(Schema):
+    date: date
+    nominal: int
+    value: RateValueOut
+
+
 class OperationOut(Schema):
     id: int
     kind: str
@@ -185,6 +195,8 @@ class OperationOut(Schema):
     note: str
     transfer_id: int | None
     recurring_rule_id: int | None
+    exchange_rate: FixedRateOut | None
+    amount_rub: MoneyOut
     created_at: datetime
 
 

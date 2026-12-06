@@ -12,6 +12,8 @@ function buildAccount(id: number, name: string, isArchived: boolean = false): Ac
         currency: "RUB",
         initialBalance: "0.00",
         balance: "15000.50",
+        balanceRub: "15000.50",
+        rateDate: null,
         isArchived,
         createdAt: "2026-11-27T08:00:00Z",
     };

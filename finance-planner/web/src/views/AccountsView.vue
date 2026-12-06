@@ -42,6 +42,7 @@ const activeAccounts = computed(() => accounts.value.filter((account) => !accoun
 const archivedAccounts = computed(() => accounts.value.filter((account) => account.isArchived));
 const hasAccounts = computed(() => accounts.value.length > 0);
 const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", TOTAL_CURRENCY));
+const hasForeignAccounts = computed(() => (data.value?.items ?? []).some((account) => account.currency !== TOTAL_CURRENCY));
 const loadErrorText = computed(() => describeError(error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
 
@@ -173,6 +174,7 @@ function confirmRemoval(account: Account): void {
                 <p class="total-card__label">Общий баланс</p>
                 <p class="total-card__amount money">{{ totalBalanceText }}</p>
                 <p v-if="archivedAccounts.length > 0" class="total-card__hint">С учётом счетов в архиве</p>
+                <p v-if="hasForeignAccounts" class="total-card__hint">Счета в валюте пересчитаны в рубли по последнему курсу Банка России</p>
             </section>
 
             <section v-if="activeAccounts.length > 0" aria-labelledby="active-accounts-title">

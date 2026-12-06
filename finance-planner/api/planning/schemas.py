@@ -146,5 +146,6 @@ class SummaryOut(Schema):
     income_total: MoneyOut
     expense_total: MoneyOut
     expenses_by_category: list[CategoryExpenseOut]
+    exchange_difference: MoneyOut
     budgets: list[BudgetOut]
     goals: list[GoalOut]
