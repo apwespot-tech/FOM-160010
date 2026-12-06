@@ -24,7 +24,7 @@ export const ledgerDependentKeys: readonly QueryKey[] = [
 ];
 
 // Начальный остаток счёта меняет его баланс, а значит прогресс привязанной к нему цели и общий баланс сводки.
-// Перенос счёта в архив выключает его периодические правила
+// Перенос счёта в архив выключает его регулярные операции
 export const accountDependentKeys: readonly QueryKey[] = [queryKeys.accounts, queryKeys.goals, queryKeys.summary, queryKeys.rules];
 
 // Удаление категории уносит её бюджеты, а новое название приходит в сводке. Таблица операций берёт названия из списка

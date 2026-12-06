@@ -26,7 +26,7 @@ const ACTIVE_SECTION_TITLE = "Действующие";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const PAGE_HEADING_REF = "pageHeading";
-const ARCHIVE_RULES_TEXT = "Периодические правила счёта выключатся, а после возврата из архива их нужно будет включить заново";
+const ARCHIVE_RULES_TEXT = "Регулярные операции счёта выключатся, а после возврата из архива их нужно будет включить заново";
 // Сервер в этом случае предлагает перенести счёт в архив, но счёт уже там
 const ARCHIVED_ACCOUNT_IN_USE_TEXT = "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Он уже в архиве и скрыт из выбора";
 

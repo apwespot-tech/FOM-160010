@@ -204,11 +204,11 @@ function requestTransferRemoval(operation: Operation): void {
                             <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
                         </svg>
                         <span>{{ readCategoryName(data) }}</span>
-                        <span v-if="isRuleOperation(data)" class="operations-table__rule-mark" title="Создана периодическим правилом">
+                        <span v-if="isRuleOperation(data)" class="operations-table__rule-mark" title="Создана правилом регулярной операции">
                             <svg class="operations-table__rule-icon" viewBox="0 0 16 16" aria-hidden="true">
                                 <path d="M13 6A5.25 5.25 0 0 0 3.4 4.4M3 2v3h3M3 10a5.25 5.25 0 0 0 9.6 1.6M13 14v-3h-3" />
                             </svg>
-                            <span class="visually-hidden">, по периодическому правилу</span>
+                            <span class="visually-hidden">, по правилу регулярной операции</span>
                         </span>
                     </span>
                     <!-- Пометка правила может уйти на следующую строку: неразрывная вместе с датой, она не давала колонке

@@ -22,7 +22,7 @@ const NAVIGATION_LINKS: NavigationLink[] = [
     { routeName: "operations", label: "Операции" },
     { routeName: "budgets", label: "Бюджеты" },
     { routeName: "goals", label: "Цели" },
-    { routeName: "recurring", label: "Периодические" },
+    { routeName: "recurring", label: "Регулярные операции" },
 ];
 
 // Диалог с выбором пояса нужен редко, поэтому его код грузится при первом открытии, а не вместе с каждой страницей

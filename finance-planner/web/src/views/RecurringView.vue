@@ -247,7 +247,7 @@ function confirmRemoval(rule: RecurringRule): void {
 <template>
     <div class="rules-page">
         <header class="page-heading">
-            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Периодические операции</h1>
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Регулярные операции</h1>
             <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" :aria-describedby="addHintId" @click="openCreateDialog" />
             <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
                 Все счета в архиве. Чтобы добавить правило, верните счёт из архива на странице «Счета»

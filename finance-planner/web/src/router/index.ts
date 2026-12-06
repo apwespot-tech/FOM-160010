@@ -70,7 +70,7 @@ export const router = createRouter({
             path: "/recurring",
             name: "recurring",
             component: () => import("../views/RecurringView.vue"),
-            meta: { title: "Периодические операции" },
+            meta: { title: "Регулярные операции" },
         },
         {
             path: "/:unknownPath(.*)*",
