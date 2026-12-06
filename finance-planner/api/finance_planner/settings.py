@@ -67,6 +67,8 @@ AUTH_USER_MODEL = "users.User"
 SESSION_ENGINE = "finance_planner.sessions"
 
 MIDDLEWARE = [
+    # Номер запроса выдаётся раньше всех: его получают и ответы, которые остальные промежуточные слои отдают сами
+    "finance_planner.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -132,9 +134,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "formatters": {
+        "request_id": {
+            "()": "finance_planner.middleware.RequestIdFormatter",
+        },
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
+            "formatter": "request_id",
         },
     },
     "loggers": {

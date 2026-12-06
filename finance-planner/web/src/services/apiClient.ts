@@ -4,11 +4,13 @@ import { readCsrfToken } from "./csrf";
 
 const CSRF_ENDPOINT = "/api/auth/csrf";
 const CSRF_HEADER_NAME = "X-CSRFToken";
+const REQUEST_ID_HEADER_NAME = "X-Request-ID";
 const MILLISECONDS_PER_SECOND = 1000;
 const REQUEST_TIMEOUT_SECONDS = 15;
 const REQUEST_TIMEOUT_MS = REQUEST_TIMEOUT_SECONDS * MILLISECONDS_PER_SECOND;
 const NO_CONTENT_STATUS = 204;
 const FORBIDDEN_STATUS = 403;
+const FIRST_SERVER_ERROR_STATUS = 500;
 const UNSAFE_METHODS: ReadonlySet<HttpMethod> = new Set(["POST", "PATCH", "DELETE"]);
 // Свои тексты по-русски приходят только у этих видов ошибок, остальные Pydantic пишет по-английски (docs/api.md, раздел 2)
 const PLANNER_ERROR_TYPES: ReadonlySet<string> = new Set(["planner_format", "planner_rule"]);
@@ -20,6 +22,7 @@ const UNEXPECTED_RESPONSE_TEXT = "Сервер ответил неожиданн
 const FORM_ERRORS_TEXT = "Проверьте поля формы";
 const MISSING_FIELD_TEXT = "Заполните поле";
 const INVALID_FIELD_TEXT = "Проверьте значение поля";
+const REQUEST_ID_LABEL = "Номер ошибки";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 export type QueryValue = string | number | null | undefined;
@@ -37,17 +40,25 @@ interface RequestResult {
     responseBody: unknown;
 }
 
+interface ApiErrorDetails {
+    fieldErrors?: FieldErrors;
+    requestId?: string | null;
+}
+
 export class ApiError extends Error {
     readonly status: number | null;
     readonly code: string;
     readonly fieldErrors: FieldErrors;
+    // Номер запроса из заголовка X-Request-ID: по нему сбой сервера находится в журнале контейнера api
+    readonly requestId: string | null;
 
-    constructor(status: number | null, code: string, message: string, fieldErrors: FieldErrors = {}) {
+    constructor(status: number | null, code: string, message: string, details: ApiErrorDetails = {}) {
         super(message);
         this.name = "ApiError";
         this.status = status;
         this.code = code;
-        this.fieldErrors = fieldErrors;
+        this.fieldErrors = details.fieldErrors ?? {};
+        this.requestId = details.requestId ?? null;
     }
 }
 
@@ -129,16 +140,21 @@ export function buildUrl(path: string, query?: Record<string, QueryValue>): stri
     return `${path}?${queryText}`;
 }
 
-function toApiError(status: number, body: unknown): ApiError {
+function toApiError(response: Response, body: unknown): ApiError {
+    const { status } = response;
+    const requestId = response.headers.get(REQUEST_ID_HEADER_NAME);
+
     if (!isApiErrorBody(body)) {
-        return new ApiError(status, "unexpected_response", UNEXPECTED_RESPONSE_TEXT);
+        return new ApiError(status, "unexpected_response", UNEXPECTED_RESPONSE_TEXT, { requestId });
     }
 
     if (Array.isArray(body.detail)) {
-        return new ApiError(status, body.code, FORM_ERRORS_TEXT, collectFieldErrors(body.detail));
+        const fieldErrors = collectFieldErrors(body.detail);
+
+        return new ApiError(status, body.code, FORM_ERRORS_TEXT, { fieldErrors, requestId });
     }
 
-    return new ApiError(status, body.code, body.detail);
+    return new ApiError(status, body.code, body.detail, { requestId });
 }
 
 async function readJsonBody(response: Response): Promise<unknown> {
@@ -252,7 +268,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
         return responseBody as T;
     }
 
-    const error = toApiError(response.status, responseBody);
+    const error = toApiError(response, responseBody);
     const shouldLeaveSession = error.code === "not_authenticated" && options.isSessionProbe !== true;
 
     if (shouldLeaveSession) {
@@ -263,9 +279,16 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
 }
 
 export function describeError(error: unknown): string {
-    if (error instanceof ApiError) {
-        return error.message;
+    if (!(error instanceof ApiError)) {
+        return UNEXPECTED_RESPONSE_TEXT;
     }
 
-    return UNEXPECTED_RESPONSE_TEXT;
+    // Номер нужен только при сбое сервера: ошибку ввода или отказ пользователь разбирает сам, без журнала
+    const isServerFailure = error.status !== null && error.status >= FIRST_SERVER_ERROR_STATUS;
+
+    if (isServerFailure && error.requestId !== null) {
+        return `${error.message}. ${REQUEST_ID_LABEL}: ${error.requestId}`;
+    }
+
+    return error.message;
 }

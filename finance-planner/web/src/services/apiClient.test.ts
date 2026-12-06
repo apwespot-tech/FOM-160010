@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, buildUrl, collectFieldErrors, requestJson, setUnauthenticatedHandler } from "./apiClient";
+import { ApiError, buildUrl, collectFieldErrors, describeError, requestJson, setUnauthenticatedHandler } from "./apiClient";
 import { CSRF_COOKIE_NAME } from "./csrf";
 import { NON_BREAKING_SPACE } from "../utils/money";
 
@@ -186,5 +186,30 @@ describe("requestJson", () => {
         vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
         await expect(requestJson("/api/accounts")).rejects.toMatchObject({ status: null, code: "network_failed" });
+    });
+});
+
+describe("describeError", () => {
+    async function readFailure(status: number, body: unknown): Promise<unknown> {
+        const headers = { "Content-Type": "application/json", "X-Request-ID": "0b8e5d4c-3f2a" };
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status, headers })));
+
+        return requestJson("/api/accounts").catch((error: unknown) => error);
+    }
+
+    it("adds the request number to a server failure", async () => {
+        const error = await readFailure(500, { code: "internal_error", detail: "Внутренняя ошибка сервера", request_id: "0b8e5d4c-3f2a" });
+
+        expect(describeError(error)).toBe("Внутренняя ошибка сервера. Номер ошибки: 0b8e5d4c-3f2a");
+    });
+
+    it("leaves the number out of a refusal the user can fix", async () => {
+        const error = await readFailure(404, { code: "not_found", detail: "Объект не найден" });
+
+        expect(describeError(error)).toBe("Объект не найден");
+    });
+
+    it("describes an unknown error as an unexpected answer", () => {
+        expect(describeError(new Error("Сбой"))).toBe("Сервер ответил неожиданно. Повторите попытку позже");
     });
 });
