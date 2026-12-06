@@ -52,6 +52,30 @@ export const plannerPreset = definePreset(Aura, {
                 },
             },
         },
+        // Aura переливает спиннер красным, синим, зелёным и жёлтым, а при уменьшенном движении он замирал красной дугой,
+        // похожей на ошибку. Все четыре цвета взяты из акцента: контраст с фоном страницы 7.1:1
+        progressspinner: {
+            colorScheme: {
+                dark: {
+                    root: {
+                        colorOne: "var(--color-accent)",
+                        colorTwo: "var(--color-accent)",
+                        colorThree: "var(--color-accent)",
+                        colorFour: "var(--color-accent)",
+                    },
+                },
+            },
+        },
+        skeleton: {
+            colorScheme: {
+                dark: {
+                    root: {
+                        background: "var(--color-skeleton)",
+                        animationBackground: "var(--color-skeleton-shine)",
+                    },
+                },
+            },
+        },
     },
     semantic: {
         primary: {
