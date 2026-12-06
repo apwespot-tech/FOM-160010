@@ -8,6 +8,7 @@ import Select from "primevue/select";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
@@ -41,13 +42,13 @@ const AMOUNT_INPUT_ID = "transfer-amount";
 const AMOUNT_IN_INPUT_ID = "transfer-amount-in";
 const DATE_INPUT_ID = "transfer-date";
 const NOTE_INPUT_ID = "transfer-note";
-const DATE_HINT = "Не позже сегодняшнего дня";
-const NOTE_HINT = "Попадёт в обе операции перевода";
-const TRANSFER_BALANCE_FACT = "Общий баланс от перевода не меняется";
+const DATE_HINT = "Не позже сегодня";
+const NOTE_HINT = "Попадёт в обе операции";
+const TRANSFER_BALANCE_FACT = "Общий баланс не изменится";
 // Между валютами зачисленную сумму назначает банк, поэтому её вводят вручную, а разницу с курсом Банка России считает сервер
-const CROSS_CURRENCY_FACT = "Отклонение от курса Банка России станет курсовой разницей: сводка покажет её отдельно от доходов и расходов";
-const TRANSFER_EDIT_FACT = "Изменить перевод нельзя: ошибочный удаляется и записывается заново";
-const AMOUNT_IN_HINT = "Сколько пришло на счёт зачисления по курсу банка";
+const CROSS_CURRENCY_FACT = "Разница с курсом Банка России станет курсовой и в доходы и расходы не войдёт";
+const TRANSFER_EDIT_FACT = "Ошибочный перевод удаляют и записывают заново";
+const AMOUNT_IN_HINT = "Сколько пришло по курсу вашего банка";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
@@ -386,7 +387,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
-            <p class="dialog-form__fact">{{ transferFact }}</p>
+            <InfoNote>{{ transferFact }}</InfoNote>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 

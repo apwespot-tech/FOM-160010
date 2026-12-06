@@ -11,6 +11,7 @@ import type { ToggleButtonPassThroughMethodOptions } from "primevue/togglebutton
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
@@ -55,7 +56,7 @@ const CATEGORY_LABEL_ID = buildLabelId(CATEGORY_INPUT_ID);
 const AMOUNT_INPUT_ID = "operation-amount";
 const DATE_INPUT_ID = "operation-date";
 const NOTE_INPUT_ID = "operation-note";
-const DATE_HINT = "Не позже сегодняшнего дня. Будущие платежи заводятся в разделе «Регулярные операции»";
+const DATE_HINT = "Не позже сегодня. Будущие платежи заводятся в «Регулярных операциях»";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
@@ -115,7 +116,7 @@ const isSaving = computed(() => createMutation.isPending.value || updateMutation
 const isSavingVisible = useDelayedFlag(isSaving);
 const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
-const kindFact = computed(() => `Вид: ${CATEGORY_KIND_LABELS[form.kind]}. Вид после создания не меняется`);
+const kindFact = computed(() => `Вид «${CATEGORY_KIND_LABELS[form.kind]}» не меняется`);
 const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
 const noteDescription = computed(() => describeInput(NOTE_INPUT_ID, "note"));
@@ -361,7 +362,7 @@ async function save(): Promise<void> {
                     :pt="KIND_PASS_THROUGH"
                 />
             </div>
-            <p v-else class="dialog-form__fact">{{ kindFact }}</p>
+            <InfoNote v-else>{{ kindFact }}</InfoNote>
 
             <FormField label="Счёт" :input-id="ACCOUNT_INPUT_ID" :error="fieldErrors.account_id" is-required>
                 <Select

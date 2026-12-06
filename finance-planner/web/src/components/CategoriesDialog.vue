@@ -7,6 +7,7 @@ import SelectButton from "primevue/selectbutton";
 import { computed, nextTick, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useCategoryMutations } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
@@ -35,7 +36,7 @@ const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENG
 // Поле нового названия одно, ошибку другого поля сервер вернёт текстом над списками
 const SHOWN_FIELD_NAMES = ["name"];
 const MISSING_CODE = "not_found";
-const COMMON_FACT = "Общие категории есть у всех пользователей, их нельзя переименовать или удалить";
+const COMMON_FACT = "Общие категории нельзя переименовать или удалить";
 
 const props = defineProps<{
     categories: Category[];
@@ -473,7 +474,7 @@ function close(): void {
                 </ul>
             </section>
 
-            <p class="dialog-form__fact">{{ COMMON_FACT }}</p>
+            <InfoNote>{{ COMMON_FACT }}</InfoNote>
 
             <div class="dialog-form__actions">
                 <Button type="button" label="Закрыть" severity="secondary" outlined :disabled="isBusy" @click="close" />

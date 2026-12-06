@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 
 import ExpenseChart from "../components/ExpenseChart.vue";
 import ExpenseChartEmpty from "../components/ExpenseChartEmpty.vue";
+import InfoNote from "../components/InfoNote.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import ExpenseChartSkeleton from "../components/skeletons/ExpenseChartSkeleton.vue";
@@ -38,11 +39,11 @@ const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
 // Подписи известны до ответа сервера: заглушка показывает их настоящим текстом, и они переносятся так же, как на готовой странице
 const BALANCE_LABEL = "Общий баланс";
-const BALANCE_HINT = "Все счета на сегодня, включая архив";
+const BALANCE_HINT = "На сегодня, со счетами в архиве";
 const INCOME_LABEL = "Доходы за месяц";
 const EXPENSE_LABEL = "Расходы за месяц";
 const MONTH_FIGURE_LABELS = [INCOME_LABEL, EXPENSE_LABEL];
-const TRANSFERS_NOTE = "Доходы и расходы за месяц не включают переводы между своими счетами";
+const TRANSFERS_NOTE = "Переводы между своими счетами в доходы и расходы не входят";
 const EXPENSES_TITLE = "Расходы по категориям";
 const BUDGETS_TITLE = "Бюджеты месяца";
 const BUDGETS_LINK_TEXT = "Все бюджеты месяца";
@@ -80,6 +81,7 @@ const incomeText = computed(() => formatMoney(data.value?.incomeTotal ?? "0.00",
 const expenseText = computed(() => formatMoney(data.value?.expenseTotal ?? "0.00", SUMMARY_CURRENCY));
 // Курсовая разница в доходы и расходы не входит: она видна отдельной строкой под итогами, если за месяц не равна нулю
 const exchangeDifference = computed(() => describeExchangeDifference(data.value?.exchangeDifference ?? "0.00"));
+const balanceNote = computed(() => buildBalanceNote(hasForeignAccounts.value));
 const budgets = computed(() => data.value?.budgets ?? []);
 const goals = computed(() => data.value?.goals ?? []);
 
@@ -98,6 +100,7 @@ const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.
 // становится видимой, иначе она выросла бы на глазах. Пока счета неизвестны, место под строку остаётся: она есть у всех,
 // кто ведёт счёт в валюте, и у демонстрационных данных
 const hasForeignNoteInSkeleton = ref(true);
+const skeletonBalanceNote = computed(() => buildBalanceNote(hasForeignNoteInSkeleton.value));
 
 watch(isLoadingVisible, (isVisible) => {
     if (isVisible) {
@@ -112,6 +115,11 @@ const hasLoadError = computed(() => hasError.value && !hasData.value);
 const hasRefreshError = computed(() => hasError.value && hasData.value);
 const loadErrorText = computed(() => describeError(error.value ?? accountsQuery.error.value ?? categoriesQuery.error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
+
+// Пояснение к общему балансу одной строкой: на какой день он посчитан и как учтена валюта
+function buildBalanceNote(hasForeignNote: boolean): string {
+    return hasForeignNote ? `${BALANCE_HINT}. ${FOREIGN_BALANCE_NOTE}` : BALANCE_HINT;
+}
 
 function readCategoryName(categoryId: number): string {
     return categoriesById.value.get(categoryId)?.name ?? MISSING_NAME;
@@ -178,15 +186,14 @@ function retryLoading(): void {
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
                         <SkeletonText class="summary-figure__value" width="10rem" />
-                        <p class="summary-figure__hint">{{ BALANCE_HINT }}</p>
-                        <p v-if="hasForeignNoteInSkeleton" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
+                        <InfoNote>{{ skeletonBalanceNote }}</InfoNote>
                     </div>
                     <div v-for="label in MONTH_FIGURE_LABELS" :key="label" class="summary-figure">
                         <p class="summary-figure__label">{{ label }}</p>
                         <SkeletonText class="summary-figure__value" width="9rem" />
                     </div>
                 </div>
-                <p class="summary-figures-block__note">{{ TRANSFERS_NOTE }}</p>
+                <InfoNote>{{ TRANSFERS_NOTE }}</InfoNote>
             </div>
 
             <div class="summary-panel">
@@ -253,8 +260,7 @@ function retryLoading(): void {
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
                         <p class="summary-figure__value money">{{ allowBreaksBetweenGroups(totalBalanceText) }}</p>
-                        <p class="summary-figure__hint">{{ BALANCE_HINT }}</p>
-                        <p v-if="hasForeignAccounts" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
+                        <InfoNote>{{ balanceNote }}</InfoNote>
                     </div>
                     <div class="summary-figure">
                         <p class="summary-figure__label">{{ INCOME_LABEL }}</p>
@@ -266,7 +272,7 @@ function retryLoading(): void {
                     </div>
                 </section>
 
-                <p class="summary-figures-block__note">{{ TRANSFERS_NOTE }}</p>
+                <InfoNote>{{ TRANSFERS_NOTE }}</InfoNote>
                 <p v-if="exchangeDifference" class="summary-figures-block__note">
                     Курсовая разница за месяц: {{ exchangeDifference.label }} <span class="money">{{ exchangeDifference.amountText }}</span>,
                     в доходы и расходы не входит
@@ -411,7 +417,6 @@ function retryLoading(): void {
     color: var(--color-success);
 }
 
-.summary-figure__hint,
 .summary-panel__empty {
     color: var(--color-text-secondary);
     font-size: 0.875rem;

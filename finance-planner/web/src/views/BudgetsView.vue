@@ -8,6 +8,7 @@ import { useRoute, useRouter } from "vue-router";
 import BudgetCard from "../components/BudgetCard.vue";
 import BudgetDialog from "../components/BudgetDialog.vue";
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import InfoNote from "../components/InfoNote.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
 import BudgetCardSkeleton from "../components/skeletons/BudgetCardSkeleton.vue";
@@ -195,9 +196,9 @@ function confirmRemoval(budget: Budget): void {
                 <Button label="Добавить бюджет" :disabled="!isReady || !hasFreeCategories" :aria-describedby="addHintId" @click="openCreateDialog" />
                 <Button label="Категории" severity="secondary" outlined :disabled="!isReady" @click="openCategoriesDialog" />
             </div>
-            <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
-                У всех категорий расходов уже есть бюджет на этот месяц. Новую категорию можно завести кнопкой «Категории»
-            </p>
+            <InfoNote v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
+                У всех категорий расходов уже есть бюджет на этот месяц. Новую категорию добавляет кнопка «Категории»
+            </InfoNote>
         </header>
 
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />

@@ -6,6 +6,7 @@ import { computed, ref } from "vue";
 
 import AccountCard from "../components/AccountCard.vue";
 import AccountDialog from "../components/AccountDialog.vue";
+import InfoNote from "../components/InfoNote.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import AccountCardSkeleton from "../components/skeletons/AccountCardSkeleton.vue";
 import SkeletonText from "../components/skeletons/SkeletonText.vue";
@@ -23,10 +24,11 @@ const SKELETON_CARD_COUNT = 3;
 // Подписи итоговой карточки и группы заглушка показывает настоящим текстом, как и готовая страница
 const TOTAL_BALANCE_LABEL = "Общий баланс";
 const ACTIVE_SECTION_TITLE = "Действующие";
+const ARCHIVED_NOTE = "Со счетами в архиве";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const PAGE_HEADING_REF = "pageHeading";
-const ARCHIVE_RULES_TEXT = "Регулярные операции счёта выключатся, а после возврата из архива их нужно будет включить заново";
+const ARCHIVE_RULES_TEXT = "Регулярные операции счёта выключатся, после возврата из архива их включают заново";
 // Сервер в этом случае предлагает перенести счёт в архив, но счёт уже там
 const ARCHIVED_ACCOUNT_IN_USE_TEXT = "Счёт нельзя удалить: на него ссылаются операции, правила или цель. Он уже в архиве и скрыт из выбора";
 
@@ -50,6 +52,21 @@ const hasAccounts = computed(() => accounts.value.length > 0);
 // Общий баланс API отдаёт в рублях
 const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", RUBLE_CURRENCY));
 const hasForeignAccounts = computed(() => accounts.value.some((account) => isForeignCurrency(account.currency)));
+// Пояснение к общему балансу одной строкой: учтены ли счета в архиве и как пересчитана валюта
+const totalNote = computed(() => {
+    const notes: string[] = [];
+
+    if (archivedAccounts.value.length > 0) {
+        notes.push(ARCHIVED_NOTE);
+    }
+
+    if (hasForeignAccounts.value) {
+        notes.push(FOREIGN_BALANCE_NOTE);
+    }
+
+    return notes.join(". ");
+});
+
 const loadErrorText = computed(() => describeError(error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
 
@@ -156,7 +173,7 @@ function confirmRemoval(account: Account): void {
             <div class="total-card">
                 <p class="total-card__label">{{ TOTAL_BALANCE_LABEL }}</p>
                 <SkeletonText class="total-card__amount" width="12rem" />
-                <p class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
+                <InfoNote>{{ FOREIGN_BALANCE_NOTE }}</InfoNote>
             </div>
             <div>
                 <p class="section-title">{{ ACTIVE_SECTION_TITLE }}</p>
@@ -192,8 +209,7 @@ function confirmRemoval(account: Account): void {
             <section class="total-card" :aria-label="TOTAL_BALANCE_LABEL">
                 <p class="total-card__label">{{ TOTAL_BALANCE_LABEL }}</p>
                 <p class="total-card__amount money">{{ allowBreaksBetweenGroups(totalBalanceText) }}</p>
-                <p v-if="archivedAccounts.length > 0" class="total-card__hint">С учётом счетов в архиве</p>
-                <p v-if="hasForeignAccounts" class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
+                <InfoNote v-if="totalNote">{{ totalNote }}</InfoNote>
             </section>
 
             <section v-if="activeAccounts.length > 0" aria-labelledby="active-accounts-title">
@@ -273,11 +289,6 @@ function confirmRemoval(account: Account): void {
     /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
        между группами разрядов (allowBreaksBetweenGroups) */
     white-space: normal;
-}
-
-.total-card__hint {
-    color: var(--color-text-secondary);
-    font-size: 0.875rem;
 }
 
 @media (max-width: 40rem) {

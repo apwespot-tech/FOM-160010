@@ -6,6 +6,7 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import InfoNote from "../components/InfoNote.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import OperationDialog from "../components/OperationDialog.vue";
 import OperationFilters from "../components/OperationFilters.vue";
@@ -284,9 +285,9 @@ function confirmTransferRemoval(operation: Operation): void {
                 />
                 <Button label="Категории" severity="secondary" outlined :disabled="isReferenceLoading" @click="openCategoriesDialog" />
             </div>
-            <p v-if="isTransferHintVisible" :id="TRANSFER_HINT_ID" class="page-heading__hint">
-                Перевод станет доступен, когда появится второй действующий счёт
-            </p>
+            <InfoNote v-if="isTransferHintVisible" :id="TRANSFER_HINT_ID" class="page-heading__hint">
+                Для перевода нужен второй действующий счёт
+            </InfoNote>
         </header>
 
         <LoadingStatus :is-active="isLoadingStatusActive" :text="loadingStatusText" />

@@ -8,6 +8,7 @@ import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
+import InfoNote from "../components/InfoNote.vue";
 import LoadingStatus from "../components/LoadingStatus.vue";
 import RuleDialog from "../components/RuleDialog.vue";
 import TableSkeleton from "../components/skeletons/TableSkeleton.vue";
@@ -31,7 +32,8 @@ const MISSING_NAME = "нет данных";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
-const SCHEDULER_NOTE = "Правила проверяются раз в час, поэтому операция за новый день появляется обычно в течение часа после полуночи";
+// Планировщик проверяет правила раз в час, поэтому операция за новый день приходит не ровно в полночь
+const SCHEDULER_NOTE = "Операции по правилам появляются в течение часа после полуночи";
 const ADD_HINT_ID = "rules-add-hint";
 const PAGE_HEADING_REF = "pageHeading";
 // Правил у человека обычно несколько: зарплата, аренда, подписки
@@ -249,9 +251,10 @@ function confirmRemoval(rule: RecurringRule): void {
         <header class="page-heading">
             <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Регулярные операции</h1>
             <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" :aria-describedby="addHintId" @click="openCreateDialog" />
-            <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
-                Все счета в архиве. Чтобы добавить правило, верните счёт из архива на странице «Счета»
-            </p>
+            <InfoNote v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
+                Все счета в архиве. Чтобы добавить правило, верните счёт на странице «Счета»
+            </InfoNote>
+            <InfoNote v-if="hasRules" class="page-heading__hint">{{ SCHEDULER_NOTE }}</InfoNote>
         </header>
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка правил…" />
@@ -379,8 +382,6 @@ function confirmRemoval(rule: RecurringRule): void {
                     </template>
                 </Column>
             </DataTable>
-
-            <p v-if="hasRules" class="rules-page__note">{{ SCHEDULER_NOTE }}</p>
         </template>
 
         <RuleDialog v-model:visible="isDialogOpen" :rule="editedRule" :accounts="accounts" :categories="categories" :time-zone="timeZone" />
@@ -395,12 +396,6 @@ function confirmRemoval(rule: RecurringRule): void {
 
 .rules-page .page-heading {
     margin-bottom: 0;
-}
-
-.rules-page__note {
-    max-width: 40rem;
-    color: var(--color-text-secondary);
-    font-size: 0.875rem;
 }
 
 /* Без min-width: 0 таблица растянула бы сетку страницы шире экрана, а широкие строки прокручиваются внутри таблицы */

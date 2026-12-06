@@ -8,6 +8,7 @@ import Select from "primevue/select";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useAccountMutations } from "../composables/useAccounts";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useExchangeRatesQuery } from "../composables/useExchangeRates";
@@ -36,11 +37,11 @@ const CURRENCY_INPUT_ID = "account-currency";
 const CURRENCY_LABEL_ID = buildLabelId(CURRENCY_INPUT_ID);
 const BALANCE_INPUT_ID = "account-initial-balance";
 const ARCHIVE_INPUT_ID = "account-archived";
-const ARCHIVE_LABEL = "Счёт в архиве: скрыт из выбора, не принимает новые операции, а его регулярные операции выключаются";
-const KIND_HINT = "Тип после создания не меняется";
-const CURRENCY_HINT = "Валюта после создания не меняется. В списке валюты, по которым уже загружен курс Банка России";
+const ARCHIVE_LABEL = "Счёт в архиве: скрыт из выбора, его регулярные операции выключатся";
+const KIND_HINT = "После создания не меняется";
+const CURRENCY_HINT = "После создания не меняется. В списке валюты с курсом Банка России";
 const CURRENCY_LIST_FAILED_TEXT = "Список валют не загрузился, пока можно выбрать только рубль";
-const BALANCE_HINT = "Сколько денег было на счёте до первой операции, можно с минусом";
+const BALANCE_HINT = "Сумма до первой операции, можно с минусом";
 const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 // Пример записан так же, как суммы выводятся на экран: с пробелом между разрядами и знаком минуса. Ввод принимает и дефис
 const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 15${NON_BREAKING_SPACE}000.50 или ${MINUS_SIGN}250`;
@@ -122,7 +123,9 @@ function describeFixedFacts(account: Account | null): string {
 
     const currencyText = describeCurrencyWithCode(account.currency);
 
-    return `Тип: ${ACCOUNT_KIND_LABELS[account.kind]}. Валюта: ${currencyText}`;
+    const kindLabel = ACCOUNT_KIND_LABELS[account.kind];
+
+    return `Тип «${kindLabel}» и валюта «${currencyText}» не меняются`;
 }
 
 function retryCurrencyList(): void {
@@ -260,6 +263,8 @@ async function save(): Promise<void> {
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
         <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
+            <InfoNote v-if="isEditing">{{ fixedFacts }}</InfoNote>
+
             <!-- Диалог ставит фокус на первый элемент с autofocus, без него фокус попал бы на крестик закрытия -->
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" is-required>
                 <InputText
@@ -325,8 +330,6 @@ async function save(): Promise<void> {
                     />
                 </div>
             </Message>
-
-            <p v-if="isEditing" class="dialog-form__fact">{{ fixedFacts }}</p>
 
             <FormField
                 :label="balanceLabel"

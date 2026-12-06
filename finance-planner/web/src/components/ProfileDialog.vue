@@ -20,7 +20,7 @@ import { listTimeZoneOptions } from "../utils/timeZones";
 const FORM_ID = "profile-form";
 const TIME_ZONE_INPUT_ID = "profile-time-zone";
 const TIME_ZONE_LABEL_ID = buildLabelId(TIME_ZONE_INPUT_ID);
-const TIME_ZONE_HINT = "По нему считается сегодняшний день: дата новой операции и проверка дат в будущем";
+const TIME_ZONE_HINT = "По нему определяется «сегодня» для дат операций";
 
 const isVisible = defineModel<boolean>("visible", { required: true });
 

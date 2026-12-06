@@ -165,8 +165,6 @@ a:focus-visible {
 
 .page-heading__hint {
     flex-basis: 100%;
-    color: var(--color-text-secondary);
-    font-size: 0.875rem;
 }
 
 .visually-hidden {
@@ -264,11 +262,6 @@ a:focus-visible {
     display: grid;
     gap: 1.25rem;
     width: min(30rem, calc(100vw - 4rem));
-}
-
-.dialog-form__fact {
-    color: var(--color-text-secondary);
-    font-size: 0.875rem;
 }
 
 .dialog-form__checkbox {

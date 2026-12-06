@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import InfoNote from "./InfoNote.vue";
 import { buildErrorId, buildHintId, buildLabelId } from "../utils/formIds";
 
 const props = defineProps<{
@@ -45,7 +46,7 @@ function focusField(): void {
                 <span>{{ error }}</span>
             </p>
         </div>
-        <p v-if="hint" :id="hintId" class="form-field__hint">{{ hint }}</p>
+        <InfoNote v-if="hint" :id="hintId">{{ hint }}</InfoNote>
     </div>
 </template>
 
@@ -69,11 +70,6 @@ function focusField(): void {
 .form-field__control {
     position: relative;
     min-width: 0;
-}
-
-.form-field__hint {
-    color: var(--color-text-secondary);
-    font-size: 0.8125rem;
 }
 
 /* Ошибка встаёт облачком под полем поверх подсказки и подписи следующего поля, поэтому форма не сдвигается. Облачко

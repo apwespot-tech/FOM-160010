@@ -4,7 +4,7 @@ import { buildSearchText } from "./search";
 
 export const RUBLE_CURRENCY = "RUB";
 // Одна формулировка на странице счетов и на сводке: остаток в валюте пересчитан по последнему курсу с датой не позже сегодня
-export const FOREIGN_BALANCE_NOTE = "Счета в валюте пересчитаны в рубли по последнему курсу Банка России";
+export const FOREIGN_BALANCE_NOTE = "Валюта пересчитана по курсу Банка России";
 const AMOUNT_LABEL = "Сумма";
 // Слова стоят после «Курсовая разница:», поэтому со строчной буквы
 const EXCHANGE_LOSS_LABEL = "потеря на обмене";

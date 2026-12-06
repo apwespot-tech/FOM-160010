@@ -7,6 +7,7 @@ import Select from "primevue/select";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useBudgetMutations } from "../composables/useBudgets";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
@@ -91,12 +92,12 @@ const fact = computed(() => {
     const budget = props.budget;
 
     if (budget === null) {
-        return `Месяц: ${monthName.value}`;
+        return `Бюджет на ${monthName.value}`;
     }
 
     const categoryName = props.categories.find((category) => category.id === budget.categoryId)?.name ?? MISSING_NAME;
 
-    return `Категория: ${categoryName}, месяц: ${monthName.value}. Категория и месяц бюджета не меняются`;
+    return `${categoryName}, ${monthName.value}. Категория и месяц не меняются`;
 });
 
 // Поле выбора PrimeVue передаёт связи с ошибкой своему фокусируемому элементу через pass-through.
@@ -218,7 +219,7 @@ async function save(): Promise<void> {
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
         <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
-            <p class="dialog-form__fact">{{ fact }}</p>
+            <InfoNote>{{ fact }}</InfoNote>
 
             <FormField v-if="!isEditing" label="Категория расходов" :input-id="CATEGORY_INPUT_ID" :error="fieldErrors.category_id" is-required>
                 <Select

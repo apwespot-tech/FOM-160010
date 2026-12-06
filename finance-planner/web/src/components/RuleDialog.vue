@@ -9,6 +9,7 @@ import SelectButton from "primevue/selectbutton";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
@@ -65,17 +66,17 @@ const DAY_INPUT_ID = "rule-day";
 const DAY_LABEL_ID = buildLabelId(DAY_INPUT_ID);
 const START_INPUT_ID = "rule-start";
 const END_INPUT_ID = "rule-end";
-const NAME_HINT = "Попадёт в заметку каждой операции правила";
-const MONTH_DAY_HINT = "Если в месяце меньше дней, операция появится в последний день месяца";
-const START_HINT = "За прошедшие дни правило не начисляет: первая операция будет не раньше сегодняшнего дня";
-const END_HINT = "Можно оставить пустым, тогда правило бессрочное";
+const NAME_HINT = "Станет заметкой каждой операции";
+const MONTH_DAY_HINT = "В коротком месяце операция придёт в последний день";
+const START_HINT = "Прошедшие дни не начисляются";
+const END_HINT = "Без даты правило бессрочное";
 const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 35${NON_BREAKING_SPACE}000`;
-const TODAY_PLAN_DATE_TEXT = "Сегодня день расписания, поэтому операция за сегодня запишется сразу при сохранении";
+const TODAY_PLAN_DATE_TEXT = "Сегодня день расписания: операция за сегодня запишется сразу";
 // Сервер не знает, внесён ли уже этот платёж вручную, поэтому подсказка предлагает начать правило со следующего периода
 const NEXT_PERIOD_ADVICE: Record<RuleFrequency, string> = {
-    monthly: "Если операция за этот месяц уже записана вручную, начните правило со следующего месяца",
-    weekly: "Если операция за эту неделю уже записана вручную, начните правило со следующей недели",
+    monthly: "Если она уже записана вручную, начните правило со следующего месяца",
+    weekly: "Если она уже записана вручную, начните правило со следующей недели",
 };
 // Сообщение меняется вместе с полями формы, поэтому диктор читает его в паузе, а не перебивает объявление диалога
 const POLITE_NOTICE_PASS_THROUGH = { root: { role: "status", "aria-live": "polite" } };
@@ -179,7 +180,7 @@ const scheduleFact = computed(() => {
     const kindLabel = CATEGORY_KIND_LABELS[rule.kind];
     const schedule = describeSchedule(rule.frequency, rule.day);
 
-    return `${kindLabel}. ${schedule}, начало ${rule.startDate}. Расписание не меняется: для другого дня создайте новое правило`;
+    return `${kindLabel}. ${schedule}, с ${rule.startDate}. Для другого расписания нужно новое правило`;
 });
 
 // Новым счётом становится только действующий счёт той же валюты, а уже выбранный архивный счёт остаётся в списке
@@ -474,7 +475,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
-            <p v-if="isEditing" class="dialog-form__fact">{{ scheduleFact }}</p>
+            <InfoNote v-if="isEditing">{{ scheduleFact }}</InfoNote>
 
             <div v-else class="rule-dialog__group" role="group" :aria-labelledby="KIND_LABEL_ID">
                 <span :id="KIND_LABEL_ID" class="rule-dialog__label">Вид</span>
