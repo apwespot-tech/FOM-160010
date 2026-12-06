@@ -3,10 +3,24 @@ import type { Ref } from "vue";
 
 // Индикатор загрузки появляется, только если ответа нет дольше 400 мс: короткое мигание отвлекает сильнее ожидания
 export const LOADING_INDICATOR_DELAY_MS = 400;
+// Появившаяся заглушка держится не меньше 300 мс, иначе ответ на 450-й миллисекунде показал бы её на мгновение.
+// Кнопкам минимум не задаётся: PrimeVue держит кнопку со спиннером недоступной, а доступность должна вернуться сразу
+export const LOADING_INDICATOR_MIN_VISIBLE_MS = 300;
 
-export function useDelayedFlag(source: Ref<boolean>, delayMs: number = LOADING_INDICATOR_DELAY_MS): Ref<boolean> {
+export interface DelayedFlagOptions {
+    delayMs?: number;
+    minimumVisibleMs?: number;
+}
+
+// Заглушки страниц и затемнение таблицы не мигают и после появления
+export const STEADY_INDICATOR_OPTIONS: DelayedFlagOptions = { minimumVisibleMs: LOADING_INDICATOR_MIN_VISIBLE_MS };
+
+export function useDelayedFlag(source: Ref<boolean>, options: DelayedFlagOptions = {}): Ref<boolean> {
+    const delayMs = options.delayMs ?? LOADING_INDICATOR_DELAY_MS;
+    const minimumVisibleMs = options.minimumVisibleMs ?? 0;
     const isRaised = ref(false);
     let timerId: ReturnType<typeof setTimeout> | null = null;
+    let raisedAtMs = 0;
 
     function clearTimer(): void {
         if (timerId !== null) {
@@ -15,20 +29,38 @@ export function useDelayedFlag(source: Ref<boolean>, delayMs: number = LOADING_I
         }
     }
 
+    function raise(): void {
+        isRaised.value = true;
+        raisedAtMs = Date.now();
+    }
+
+    function lower(): void {
+        isRaised.value = false;
+    }
+
     watch(
         source,
         (isActive) => {
             clearTimer();
 
-            if (!isActive) {
-                isRaised.value = false;
+            // Загрузка возобновилась, пока индикатор ещё виден: он остаётся на месте, а не мигает
+            if (isActive) {
+                if (!isRaised.value) {
+                    timerId = setTimeout(raise, delayMs);
+                }
 
                 return;
             }
 
-            timerId = setTimeout(() => {
-                isRaised.value = true;
-            }, delayMs);
+            const remainingVisibleMs = raisedAtMs + minimumVisibleMs - Date.now();
+
+            if (!isRaised.value || remainingVisibleMs <= 0) {
+                lower();
+
+                return;
+            }
+
+            timerId = setTimeout(lower, remainingVisibleMs);
         },
         { immediate: true },
     );

@@ -14,7 +14,7 @@ import TableSkeleton from "../components/skeletons/TableSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { useRuleMutations, useRulesQuery } from "../composables/useRules";
@@ -74,7 +74,8 @@ const hasActiveAccounts = computed(() => accounts.value.some((account) => !accou
 const hasRules = computed(() => rules.value.length > 0);
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
@@ -256,7 +257,7 @@ function confirmRemoval(rule: RecurringRule): void {
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка правил…" />
 
         <TableSkeleton
-            v-if="isLoading"
+            v-if="isSkeletonShown"
             :class="skeletonClasses"
             :columns="TABLE_SKELETON_COLUMNS"
             :row-count="TABLE_SKELETON_ROW_COUNT"

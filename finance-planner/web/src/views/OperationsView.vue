@@ -16,7 +16,7 @@ import TransferDialog from "../components/TransferDialog.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { useOperationMutations, useOperationsQuery } from "../composables/useOperations";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
@@ -113,11 +113,13 @@ const hasOperations = computed(() => totalCount.value > 0);
 
 // Счета и категории нужны и фильтрам, и таблице, поэтому без них страница ждёт целиком, а список операций ждёт отдельно
 const isReferenceLoading = computed(() => accountsQuery.isPending.value || categoriesQuery.isPending.value);
-const isReferenceLoadingVisible = useDelayedFlag(isReferenceLoading);
-const isOperationsLoadingVisible = useDelayedFlag(isPending);
+const isReferenceLoadingVisible = useDelayedFlag(isReferenceLoading, STEADY_INDICATOR_OPTIONS);
+const isOperationsLoadingVisible = useDelayedFlag(isPending, STEADY_INDICATOR_OPTIONS);
+const isReferenceSkeletonShown = computed(() => isReferenceLoading.value || isReferenceLoadingVisible.value);
+const isOperationsSkeletonShown = computed(() => isPending.value || isOperationsLoadingVisible.value);
 // Затемнение таблицы ждёт 400 мс, как и другие индикаторы, и держится, пока удаляется строка
 const isTableBusy = computed(() => isFetching.value || deleteMutation.isPending.value || deleteTransferMutation.isPending.value);
-const isTableBusyVisible = useDelayedFlag(isTableBusy);
+const isTableBusyVisible = useDelayedFlag(isTableBusy, STEADY_INDICATOR_OPTIONS);
 const referenceSkeletonClasses = computed(() => ({ "skeleton-waiting": !isReferenceLoadingVisible.value }));
 const operationsSkeletonClasses = computed(() => ({ "skeleton-waiting": !isOperationsLoadingVisible.value }));
 const isFirstLoadVisible = computed(() => isReferenceLoadingVisible.value || isOperationsLoadingVisible.value);
@@ -286,7 +288,7 @@ function confirmTransferRemoval(operation: Operation): void {
 
         <LoadingStatus :is-active="isLoadingStatusActive" :text="loadingStatusText" />
 
-        <div v-if="isReferenceLoading" class="operations-page__skeleton" :class="referenceSkeletonClasses" aria-hidden="true">
+        <div v-if="isReferenceSkeletonShown" class="operations-page__skeleton" :class="referenceSkeletonClasses" aria-hidden="true">
             <OperationFiltersSkeleton />
             <TableSkeleton :columns="TABLE_SKELETON_COLUMNS" :row-count="TABLE_SKELETON_ROW_COUNT" />
         </div>
@@ -326,7 +328,7 @@ function confirmTransferRemoval(operation: Operation): void {
             />
 
             <TableSkeleton
-                v-if="isPending"
+                v-if="isOperationsSkeletonShown"
                 :class="operationsSkeletonClasses"
                 :columns="TABLE_SKELETON_COLUMNS"
                 :row-count="TABLE_SKELETON_ROW_COUNT"

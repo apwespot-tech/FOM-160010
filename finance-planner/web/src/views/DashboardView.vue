@@ -14,7 +14,7 @@ import SummaryListSkeleton from "../components/skeletons/SummaryListSkeleton.vue
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefetch";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { buildMonthPeriod, useSummaryPrefetch, useSummaryQuery } from "../composables/useSummary";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
@@ -78,7 +78,8 @@ const expenseSlices = computed<ExpenseSlice[]>(() => {
 });
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Строки о пересчёте валют в заглушке зависят от счетов, а счета могут прийти посреди загрузки. Решение принимается
@@ -162,7 +163,7 @@ function retryLoading(): void {
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка сводки…" />
 
-        <div v-if="isLoading" class="summary-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+        <div v-if="isSkeletonShown" class="summary-page__skeleton" :class="skeletonClasses" aria-hidden="true">
             <div class="summary-figures-block">
                 <div class="summary-figures">
                     <div class="summary-figure">

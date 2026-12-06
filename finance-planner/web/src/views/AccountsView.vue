@@ -11,7 +11,7 @@ import AccountCardSkeleton from "../components/skeletons/AccountCardSkeleton.vue
 import SkeletonText from "../components/skeletons/SkeletonText.vue";
 import { useAccountMutations, useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { ApiError, describeError } from "../services/apiClient";
@@ -37,7 +37,8 @@ const { notifyError, notifyFailure, notifySuccess } = useNotifier();
 const isDialogOpen = ref(false);
 const editedAccount = ref<Account | null>(null);
 
-const isLoadingVisible = useDelayedFlag(isPending);
+const isLoadingVisible = useDelayedFlag(isPending, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isPending.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 const accounts = computed(() => data.value?.items ?? []);
 const activeAccounts = computed(() => accounts.value.filter((account) => !account.isArchived));
@@ -146,7 +147,7 @@ function confirmRemoval(account: Account): void {
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка счетов…" />
 
-        <div v-if="isPending" class="accounts-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+        <div v-if="isSkeletonShown" class="accounts-page__skeleton" :class="skeletonClasses" aria-hidden="true">
             <div class="total-card">
                 <SkeletonText class="total-card__label" width="7rem" />
                 <SkeletonText class="total-card__amount" width="12rem" />

@@ -15,7 +15,7 @@ import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefe
 import { useBudgetMutations, useBudgetsPrefetch, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { describeError } from "../services/apiClient";
@@ -68,7 +68,8 @@ const isCopying = computed(() => copyMutation.isPending.value);
 const isCopyingVisible = useDelayedFlag(isCopying);
 
 const isLoading = computed(() => isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
@@ -202,7 +203,7 @@ function confirmRemoval(budget: Budget): void {
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка бюджетов…" />
 
-        <div v-if="isLoading" class="budgets-grid" :class="skeletonClasses" aria-hidden="true">
+        <div v-if="isSkeletonShown" class="budgets-grid" :class="skeletonClasses" aria-hidden="true">
             <BudgetCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
         </div>
 

@@ -10,7 +10,7 @@ import LoadingStatus from "../components/LoadingStatus.vue";
 import GoalCardSkeleton from "../components/skeletons/GoalCardSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useGoalMutations, useGoalsQuery } from "../composables/useGoals";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
@@ -47,7 +47,8 @@ const takenAccountIds = computed<ReadonlySet<number>>(() => {
 const hasGoals = computed(() => goals.value.length > 0);
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
 const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
@@ -116,7 +117,7 @@ function confirmRemoval(goal: Goal): void {
 
         <LoadingStatus :is-active="isLoadingVisible" text="Загрузка целей…" />
 
-        <div v-if="isLoading" class="goals-grid" :class="skeletonClasses" aria-hidden="true">
+        <div v-if="isSkeletonShown" class="goals-grid" :class="skeletonClasses" aria-hidden="true">
             <GoalCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
         </div>
 
