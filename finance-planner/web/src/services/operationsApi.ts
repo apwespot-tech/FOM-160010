@@ -30,8 +30,9 @@ function toOperation(body: OperationBody): Operation {
     };
 }
 
-export async function fetchOperations(parameters: OperationListParameters): Promise<OperationPage> {
+export async function fetchOperations(parameters: OperationListParameters, signal?: AbortSignal): Promise<OperationPage> {
     const body = await requestJson<OperationPageBody>(OPERATIONS_ENDPOINT, {
+        signal,
         query: {
             date_from: parameters.dateFrom,
             date_to: parameters.dateTo,

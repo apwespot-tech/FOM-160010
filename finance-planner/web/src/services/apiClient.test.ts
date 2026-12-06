@@ -185,7 +185,37 @@ describe("requestJson", () => {
     it("treats a lost connection as a network failure", async () => {
         vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
-        await expect(requestJson("/api/accounts")).rejects.toMatchObject({ status: null, code: "network_failed" });
+        await expect(requestJson("/api/accounts")).rejects.toMatchObject({ status: null, code: "network_failed", isOutcomeUnknown: false });
+    });
+
+    it("warns that a change may be saved when its response times out", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        const timeoutError = new DOMException("The operation timed out", "TimeoutError");
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(timeoutError));
+
+        const request = requestJson("/api/operations", { method: "POST", body: { amount: "100.00" } });
+        const timeoutPart = `Сервер не ответил за 15${NON_BREAKING_SPACE}секунд`;
+        const expectedMessage = `${timeoutPart}, но изменение могло сохраниться. Прежде чем повторить, проверьте список на странице`;
+
+        await expect(request).rejects.toMatchObject({ code: "timeout", isOutcomeUnknown: true, message: expectedMessage });
+    });
+
+    it("warns that a change may be saved when the connection breaks", async () => {
+        document.cookie = `${CSRF_COOKIE_NAME}=some-token`;
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+        const request = requestJson("/api/transfers", { method: "POST", body: { amount_out: "100.00" } });
+
+        await expect(request).rejects.toMatchObject({ code: "network_failed", isOutcomeUnknown: true });
+    });
+
+    it("passes a cancellation from the caller through unchanged", async () => {
+        const controller = new AbortController();
+        const abortError = new DOMException("The operation was aborted", "AbortError");
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortError));
+        controller.abort();
+
+        await expect(requestJson("/api/operations", { signal: controller.signal })).rejects.toBe(abortError);
     });
 });
 

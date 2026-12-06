@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/vue-query";
+import { MutationCache, QueryClient } from "@tanstack/vue-query";
 
 import { ApiError } from "./apiClient";
 
@@ -17,8 +17,22 @@ function shouldRetryQuery(failureCount: number, error: Error): boolean {
     return failureCount < MAX_QUERY_RETRIES;
 }
 
+export function refreshAfterLostResponse(queryClient: QueryClient, error: Error): void {
+    // Ответ на изменение не пришёл, а сервер мог его записать: данные на странице перезапрашиваются,
+    // чтобы перед повтором было видно, сохранилось ли изменение
+    if (error instanceof ApiError && error.isOutcomeUnknown) {
+        void queryClient.invalidateQueries();
+    }
+}
+
 export function createQueryClient(): QueryClient {
-    return new QueryClient({
+    // Типы указаны явно: кэш изменений и клиент ссылаются друг на друга, и вывести их тип сам TypeScript не может
+    const mutationCache: MutationCache = new MutationCache({
+        onError: (error: Error): void => refreshAfterLostResponse(queryClient, error),
+    });
+
+    const queryClient: QueryClient = new QueryClient({
+        mutationCache,
         defaultOptions: {
             queries: {
                 retry: shouldRetryQuery,
@@ -30,4 +44,6 @@ export function createQueryClient(): QueryClient {
             },
         },
     });
+
+    return queryClient;
 }

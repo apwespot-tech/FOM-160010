@@ -14,12 +14,12 @@ interface OperationUpdate {
 
 export function useOperationsQuery(parameters: Ref<OperationListParameters>) {
     // Параметры входят в ключ: смена фильтра или страницы сама запрашивает новый список,
-    // а прежняя страница остаётся на экране, пока не пришла следующая
+    // а прежняя страница остаётся на экране, пока не пришла следующая. Сигнал отменяет запрос по прежним параметрам
     const queryKey = computed(() => [...queryKeys.operations, parameters.value]);
 
     return useQuery({
         queryKey,
-        queryFn: () => fetchOperations(parameters.value),
+        queryFn: ({ signal }) => fetchOperations(parameters.value, signal),
         placeholderData: keepPreviousData,
     });
 }

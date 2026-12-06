@@ -15,8 +15,13 @@ const UNSAFE_METHODS: ReadonlySet<HttpMethod> = new Set(["POST", "PATCH", "DELET
 // Свои тексты по-русски приходят только у этих видов ошибок, остальные Pydantic пишет по-английски (docs/api.md, раздел 2)
 const PLANNER_ERROR_TYPES: ReadonlySet<string> = new Set(["planner_format", "planner_rule"]);
 
+const TIMEOUT_TEXT_START = `Сервер не ответил за ${REQUEST_TIMEOUT_SECONDS}${NON_BREAKING_SPACE}секунд`;
 const NETWORK_FAILURE_TEXT = "Нет связи с сервером. Проверьте подключение и повторите попытку";
-const TIMEOUT_TEXT = `Сервер не ответил за ${REQUEST_TIMEOUT_SECONDS}${NON_BREAKING_SPACE}секунд. Повторите попытку позже`;
+const TIMEOUT_TEXT = `${TIMEOUT_TEXT_START}. Повторите попытку позже`;
+// Ответ на изменение мог потеряться уже после записи на сервере: повтор вслепую создал бы вторую операцию или второй перевод
+const OUTCOME_CHECK_TEXT = "но изменение могло сохраниться. Прежде чем повторить, проверьте список на странице";
+const UNSAFE_NETWORK_FAILURE_TEXT = `Связь с сервером прервалась, ${OUTCOME_CHECK_TEXT}`;
+const UNSAFE_TIMEOUT_TEXT = `${TIMEOUT_TEXT_START}, ${OUTCOME_CHECK_TEXT}`;
 const TIMEOUT_ERROR_NAME = "TimeoutError";
 const UNEXPECTED_RESPONSE_TEXT = "Сервер ответил неожиданно. Повторите попытку позже";
 const FORM_ERRORS_TEXT = "Проверьте поля формы";
@@ -33,6 +38,8 @@ export interface RequestOptions {
     query?: Record<string, QueryValue>;
     // Проверка сессии сама разбирает ответ 401 и не должна уводить на страницу входа
     isSessionProbe?: boolean;
+    // Сигнал TanStack Query: запрос списка по прежним фильтрам отменяется, а не идёт до конца зря
+    signal?: AbortSignal;
 }
 
 interface RequestResult {
@@ -43,6 +50,7 @@ interface RequestResult {
 interface ApiErrorDetails {
     fieldErrors?: FieldErrors;
     requestId?: string | null;
+    isOutcomeUnknown?: boolean;
 }
 
 export class ApiError extends Error {
@@ -51,6 +59,8 @@ export class ApiError extends Error {
     readonly fieldErrors: FieldErrors;
     // Номер запроса из заголовка X-Request-ID: по нему сбой сервера находится в журнале контейнера api
     readonly requestId: string | null;
+    // Изменяющий запрос ушёл, а ответ не пришёл: сервер мог успеть записать изменение
+    readonly isOutcomeUnknown: boolean;
 
     constructor(status: number | null, code: string, message: string, details: ApiErrorDetails = {}) {
         super(message);
@@ -59,6 +69,7 @@ export class ApiError extends Error {
         this.code = code;
         this.fieldErrors = details.fieldErrors ?? {};
         this.requestId = details.requestId ?? null;
+        this.isOutcomeUnknown = details.isOutcomeUnknown ?? false;
     }
 }
 
@@ -172,7 +183,23 @@ async function readJsonBody(response: Response): Promise<unknown> {
     }
 }
 
-async function sendRequest(method: HttpMethod, url: string, headers: Record<string, string>, body: unknown): Promise<Response> {
+function combineSignals(callerSignal: AbortSignal | undefined): AbortSignal {
+    const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+
+    if (callerSignal === undefined) {
+        return timeoutSignal;
+    }
+
+    return AbortSignal.any([timeoutSignal, callerSignal]);
+}
+
+async function sendRequest(
+    method: HttpMethod,
+    url: string,
+    headers: Record<string, string>,
+    body: unknown,
+    callerSignal?: AbortSignal,
+): Promise<Response> {
     const requestBody = body === undefined ? undefined : JSON.stringify(body);
 
     try {
@@ -181,17 +208,27 @@ async function sendRequest(method: HttpMethod, url: string, headers: Record<stri
             headers,
             body: requestBody,
             credentials: "same-origin",
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            signal: combineSignals(callerSignal),
         });
     } catch (error) {
-        // Тайм-аут не значит, что связи нет: сервер мог долго искать базу, поэтому у него свой текст
-        const isTimeout = error instanceof DOMException && error.name === TIMEOUT_ERROR_NAME;
-
-        if (isTimeout) {
-            throw new ApiError(null, "timeout", TIMEOUT_TEXT);
+        // Запрос отменил сам интерфейс, например при смене фильтров: это не сбой, и отмена уходит вызывающему как есть
+        if (callerSignal?.aborted === true) {
+            throw error;
         }
 
-        throw new ApiError(null, "network_failed", NETWORK_FAILURE_TEXT);
+        // Тайм-аут не значит, что связи нет: сервер мог долго искать базу, поэтому у него свой текст
+        const isTimeout = error instanceof DOMException && error.name === TIMEOUT_ERROR_NAME;
+        const isOutcomeUnknown = UNSAFE_METHODS.has(method);
+
+        if (isTimeout) {
+            const timeoutText = isOutcomeUnknown ? UNSAFE_TIMEOUT_TEXT : TIMEOUT_TEXT;
+
+            throw new ApiError(null, "timeout", timeoutText, { isOutcomeUnknown });
+        }
+
+        const failureText = isOutcomeUnknown ? UNSAFE_NETWORK_FAILURE_TEXT : NETWORK_FAILURE_TEXT;
+
+        throw new ApiError(null, "network_failed", failureText, { isOutcomeUnknown });
     }
 }
 
@@ -235,9 +272,9 @@ async function buildHeaders(method: HttpMethod, hasBody: boolean): Promise<Recor
     return headers;
 }
 
-async function performRequest(method: HttpMethod, url: string, body: unknown): Promise<RequestResult> {
-    const headers = await buildHeaders(method, body !== undefined);
-    const response = await sendRequest(method, url, headers, body);
+async function performRequest(method: HttpMethod, url: string, options: RequestOptions): Promise<RequestResult> {
+    const headers = await buildHeaders(method, options.body !== undefined);
+    const response = await sendRequest(method, url, headers, options.body, options.signal);
     const responseBody = await readJsonBody(response);
 
     return { response, responseBody };
@@ -250,12 +287,12 @@ function isCsrfFailure(response: Response, responseBody: unknown): boolean {
 export async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const method = options.method ?? "GET";
     const url = buildUrl(path, options.query);
-    let { response, responseBody } = await performRequest(method, url, options.body);
+    let { response, responseBody } = await performRequest(method, url, options);
 
     if (isCsrfFailure(response, responseBody)) {
         // Токен устарел или пропал: получаем новый и повторяем запрос один раз
         await refreshCsrfToken();
-        ({ response, responseBody } = await performRequest(method, url, options.body));
+        ({ response, responseBody } = await performRequest(method, url, options));
     }
 
     if (response.ok) {
