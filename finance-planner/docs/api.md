@@ -301,13 +301,13 @@
 Запрос `POST /api/categories`:
 
 ```json
-{"name": "Кафе", "kind": "expense"}
+{"name": "Спорт", "kind": "expense"}
 ```
 
 Ответ 201:
 
 ```json
-{"id": 13, "name": "Кафе", "kind": "expense", "is_common": false}
+{"id": 15, "name": "Спорт", "kind": "expense", "is_common": false}
 ```
 
 ### 4.5. Операции
