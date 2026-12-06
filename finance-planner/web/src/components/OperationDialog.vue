@@ -44,6 +44,7 @@ interface SelectOption {
 const NOTE_MAX_LENGTH = 255;
 const DEFAULT_KIND: CategoryKind = "expense";
 const KIND_LABEL_ID = "operation-kind-label";
+const FORM_ID = "operation-form";
 const ACCOUNT_INPUT_ID = "operation-account";
 const ACCOUNT_LABEL_ID = buildLabelId(ACCOUNT_INPUT_ID);
 const CATEGORY_INPUT_ID = "operation-category";
@@ -74,7 +75,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useOperationMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    replaceFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<OperationForm>({
     kind: DEFAULT_KIND,
@@ -83,6 +93,14 @@ const form = reactive<OperationForm>({
     amount: "",
     date: null,
     note: "",
+});
+
+clearErrorsOnChange({
+    account_id: () => form.accountId,
+    category_id: () => form.categoryId,
+    amount: () => form.amount,
+    date: () => form.date,
+    note: () => form.note,
 });
 
 const formError = ref("");
@@ -270,6 +288,7 @@ function showSaveError(error: unknown): void {
 
     if (hasServerFieldErrors) {
         replaceFieldErrors(error.fieldErrors);
+        void focusFirstInvalidField(FORM_ID);
 
         return;
     }
@@ -310,6 +329,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -324,7 +345,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <div v-if="!isEditing" class="form-field-group" role="group" :aria-labelledby="KIND_LABEL_ID">
                 <span :id="KIND_LABEL_ID" class="operation-dialog__label">Вид</span>
                 <SelectButton
@@ -383,7 +404,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount)"
                     fluid
-                    @blur="checkAmount"
                 />
             </FormField>
 
@@ -409,7 +429,6 @@ async function save(): Promise<void> {
                     :maxlength="NOTE_MAX_LENGTH"
                     :invalid="Boolean(fieldErrors.note)"
                     fluid
-                    @blur="checkNote"
                 />
             </FormField>
 

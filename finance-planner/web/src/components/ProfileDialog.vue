@@ -16,6 +16,7 @@ import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { listTimeZoneOptions } from "../utils/timeZones";
 
+const FORM_ID = "profile-form";
 const TIME_ZONE_INPUT_ID = "profile-time-zone";
 const TIME_ZONE_LABEL_ID = buildLabelId(TIME_ZONE_INPUT_ID);
 const TIME_ZONE_HINT = "По нему считается сегодняшний день: дата новой операции и проверка дат в будущем";
@@ -26,11 +27,15 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const session = useSessionStore();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, replaceFieldErrors } = useFieldErrors();
+const { clearErrorsOnChange, clearFieldErrors, describeInput, fieldErrors, focusFirstInvalidField, replaceFieldErrors } = useFieldErrors();
 
 const selectedTimeZone = ref("");
 const formError = ref("");
 const isSaving = ref(false);
+
+clearErrorsOnChange({
+    time_zone: () => selectedTimeZone.value,
+});
 
 const username = computed(() => session.currentUser?.username ?? "");
 const currentTimeZone = computed(() => session.currentUser?.timeZone ?? "");
@@ -77,6 +82,7 @@ async function save(): Promise<void> {
 
         if (hasServerFieldErrors) {
             replaceFieldErrors(error.fieldErrors);
+            void focusFirstInvalidField(FORM_ID);
         } else {
             formError.value = describeError(error);
         }
@@ -96,7 +102,7 @@ async function save(): Promise<void> {
         :close-button-props="closeButtonProps"
         class="profile-dialog"
     >
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <dl class="profile-dialog__facts">
                 <dt>Логин</dt>
                 <dd>{{ username }}</dd>

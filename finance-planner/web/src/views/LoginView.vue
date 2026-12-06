@@ -17,6 +17,7 @@ import { checkRequired } from "../utils/formChecks";
 import { buildReturnQuery, readReturnPath } from "../utils/returnPath";
 
 const STATUS_ROUTE = { name: "status" };
+const FORM_ID = "login-form";
 const USERNAME_INPUT_ID = "login-username";
 const PASSWORD_INPUT_ID = "login-password";
 const INVALID_CREDENTIALS_TEXT = "Неверный логин или пароль";
@@ -24,9 +25,23 @@ const INVALID_CREDENTIALS_TEXT = "Неверный логин или парол�
 const session = useSessionStore();
 const route = useRoute();
 const router = useRouter();
-const { describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    replaceFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive({ username: "", password: "" });
+
+clearErrorsOnChange({
+    username: () => form.username,
+    password: () => form.password,
+});
+
 const formError = ref("");
 const isSubmitting = ref(false);
 
@@ -55,6 +70,7 @@ function showSubmitError(error: unknown): void {
 
     if (hasServerFieldErrors) {
         replaceFieldErrors(error.fieldErrors);
+        void focusFirstInvalidField(FORM_ID);
 
         return;
     }
@@ -72,6 +88,8 @@ async function submit(): Promise<void> {
     checkPassword();
 
     if (hasFieldErrors()) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -90,7 +108,7 @@ async function submit(): Promise<void> {
 
 <template>
     <AuthCard title="Вход">
-        <form class="auth-form" novalidate @submit.prevent="submit">
+        <form :id="FORM_ID" class="auth-form" novalidate @submit.prevent="submit">
             <FormField label="Логин" :input-id="USERNAME_INPUT_ID" :error="fieldErrors.username" is-required>
                 <InputText
                     :id="USERNAME_INPUT_ID"
@@ -101,7 +119,6 @@ async function submit(): Promise<void> {
                     spellcheck="false"
                     :invalid="Boolean(fieldErrors.username)"
                     fluid
-                    @blur="checkUsername"
                 />
             </FormField>
 
@@ -112,7 +129,6 @@ async function submit(): Promise<void> {
                     autocomplete="current-password"
                     :description="passwordDescription"
                     :is-invalid="Boolean(fieldErrors.password)"
-                    @blur="checkPassword"
                 />
             </FormField>
 

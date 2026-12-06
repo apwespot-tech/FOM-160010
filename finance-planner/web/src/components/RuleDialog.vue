@@ -49,6 +49,7 @@ const NAME_MAX_LENGTH = 100;
 const DEFAULT_KIND: CategoryKind = "expense";
 const DEFAULT_FREQUENCY: RuleFrequency = "monthly";
 const DEFAULT_DAY = 1;
+const FORM_ID = "rule-form";
 const NAME_INPUT_ID = "rule-name";
 const KIND_LABEL_ID = "rule-kind-label";
 const ACCOUNT_INPUT_ID = "rule-account";
@@ -92,7 +93,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useRuleMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<RuleForm>({
     name: "",
@@ -104,6 +114,16 @@ const form = reactive<RuleForm>({
     day: DEFAULT_DAY,
     startDate: null,
     endDate: null,
+});
+
+clearErrorsOnChange({
+    name: () => form.name,
+    account_id: () => form.accountId,
+    category_id: () => form.categoryId,
+    amount: () => form.amount,
+    day: () => form.day,
+    start_date: () => form.startDate,
+    end_date: () => form.endDate,
 });
 
 const formError = ref("");
@@ -369,6 +389,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -419,6 +441,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -433,7 +457,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" :hint="NAME_HINT" is-required>
                 <InputText
                     :id="NAME_INPUT_ID"
@@ -444,7 +468,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     autofocus
                     fluid
-                    @blur="checkName"
                 />
             </FormField>
 
@@ -506,7 +529,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount)"
                     fluid
-                    @blur="checkAmount"
                 />
             </FormField>
 

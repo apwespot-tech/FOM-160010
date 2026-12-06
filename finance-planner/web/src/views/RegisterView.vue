@@ -18,6 +18,7 @@ import { NON_BREAKING_SPACE } from "../utils/money";
 import { buildReturnQuery, readReturnPath } from "../utils/returnPath";
 import { readBrowserTimeZone } from "../utils/timeZones";
 
+const FORM_ID = "register-form";
 const USERNAME_INPUT_ID = "register-username";
 const PASSWORD_INPUT_ID = "register-password";
 const CONFIRMATION_INPUT_ID = "register-password-confirmation";
@@ -27,9 +28,24 @@ const PASSWORD_HINT = `Не короче ${PASSWORD_MIN_LENGTH}${NON_BREAKING_SP
 const session = useSessionStore();
 const route = useRoute();
 const router = useRouter();
-const { describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    replaceFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive({ username: "", password: "", passwordConfirmation: "" });
+
+clearErrorsOnChange({
+    username: () => form.username,
+    password: () => form.password,
+    passwordConfirmation: () => form.passwordConfirmation,
+});
+
 const formError = ref("");
 const isSubmitting = ref(false);
 
@@ -57,6 +73,7 @@ function showSubmitError(error: unknown): void {
 
     if (hasServerFieldErrors) {
         replaceFieldErrors(error.fieldErrors);
+        void focusFirstInvalidField(FORM_ID);
 
         return;
     }
@@ -75,6 +92,8 @@ async function submit(): Promise<void> {
     checkConfirmation();
 
     if (hasFieldErrors()) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -93,7 +112,7 @@ async function submit(): Promise<void> {
 
 <template>
     <AuthCard title="Регистрация">
-        <form class="auth-form" novalidate @submit.prevent="submit">
+        <form :id="FORM_ID" class="auth-form" novalidate @submit.prevent="submit">
             <FormField label="Логин" :input-id="USERNAME_INPUT_ID" :error="fieldErrors.username" :hint="USERNAME_HINT" is-required>
                 <InputText
                     :id="USERNAME_INPUT_ID"
@@ -104,7 +123,6 @@ async function submit(): Promise<void> {
                     spellcheck="false"
                     :invalid="Boolean(fieldErrors.username)"
                     fluid
-                    @blur="checkUsername"
                 />
             </FormField>
 
@@ -115,7 +133,6 @@ async function submit(): Promise<void> {
                     autocomplete="new-password"
                     :description="passwordDescription"
                     :is-invalid="Boolean(fieldErrors.password)"
-                    @blur="checkPassword"
                 />
             </FormField>
 
@@ -126,7 +143,6 @@ async function submit(): Promise<void> {
                     autocomplete="new-password"
                     :description="confirmationDescription"
                     :is-invalid="Boolean(fieldErrors.passwordConfirmation)"
-                    @blur="checkConfirmation"
                 />
             </FormField>
 

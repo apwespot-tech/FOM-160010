@@ -181,7 +181,10 @@ async function addCategory(): Promise<void> {
 
     checkNewName();
 
+    // Фокус возвращается в поле названия: облачко с ошибкой видно, пока поле в фокусе
     if (hasFieldErrors()) {
+        focusElement(NAME_INPUT_ID);
+
         return;
     }
 
@@ -199,6 +202,8 @@ async function addCategory(): Promise<void> {
             listError.value = hiddenMessages.join(". ");
         } else if (!hasFieldErrors()) {
             listError.value = describeError(error);
+        } else {
+            focusElement(NAME_INPUT_ID);
         }
     }
 }

@@ -25,6 +25,7 @@ interface BudgetForm {
     limitAmount: string;
 }
 
+const FORM_ID = "budget-form";
 const CATEGORY_INPUT_ID = "budget-category";
 const CATEGORY_LABEL_ID = buildLabelId(CATEGORY_INPUT_ID);
 const LIMIT_INPUT_ID = "budget-limit";
@@ -45,11 +46,25 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useBudgetMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<BudgetForm>({
     categoryId: null,
     limitAmount: "",
+});
+
+clearErrorsOnChange({
+    category_id: () => form.categoryId,
+    limit_amount: () => form.limitAmount,
 });
 
 const formError = ref("");
@@ -132,6 +147,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -182,6 +199,8 @@ async function save(): Promise<void> {
     const limitAmount = normalizeAmountInput(form.limitAmount);
 
     if (hasFieldErrors() || limitAmount === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -196,7 +215,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <p class="dialog-form__fact">{{ fact }}</p>
 
             <FormField v-if="!isEditing" label="Категория расходов" :input-id="CATEGORY_INPUT_ID" :error="fieldErrors.category_id" is-required>
@@ -229,7 +248,6 @@ async function save(): Promise<void> {
                     :autofocus="isEditing"
                     :invalid="Boolean(fieldErrors.limit_amount)"
                     fluid
-                    @blur="checkLimit"
                 />
             </FormField>
 

@@ -27,6 +27,7 @@ import { describeCurrency, MINUS_SIGN, NON_BREAKING_SPACE, normalizeAmountInput 
 const NAME_MAX_LENGTH = 100;
 const DEFAULT_KIND: AccountKind = "card";
 const DEFAULT_INITIAL_BALANCE = "0";
+const FORM_ID = "account-form";
 const NAME_INPUT_ID = "account-name";
 const KIND_INPUT_ID = "account-kind";
 const KIND_LABEL_ID = buildLabelId(KIND_INPUT_ID);
@@ -61,7 +62,16 @@ const { createMutation, updateMutation } = useAccountMutations();
 const isCurrencyListNeeded = computed(() => isVisible.value && props.account === null);
 const ratesQuery = useExchangeRatesQuery(isCurrencyListNeeded);
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    replaceFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<AccountForm>({
     name: "",
@@ -69,6 +79,13 @@ const form = reactive<AccountForm>({
     currency: RUBLE_CURRENCY,
     initialBalance: DEFAULT_INITIAL_BALANCE,
     isArchived: false,
+});
+
+clearErrorsOnChange({
+    name: () => form.name,
+    kind: () => form.kind,
+    currency: () => form.currency,
+    initial_balance: () => form.initialBalance,
 });
 
 const formError = ref("");
@@ -183,6 +200,7 @@ function showSaveError(error: unknown): void {
 
     if (hasServerFieldErrors) {
         replaceFieldErrors(error.fieldErrors);
+        void focusFirstInvalidField(FORM_ID);
 
         return;
     }
@@ -224,6 +242,8 @@ async function save(): Promise<void> {
     const initialBalance = normalizeAmountInput(form.initialBalance, true);
 
     if (hasFieldErrors() || initialBalance === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -238,7 +258,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <!-- Диалог ставит фокус на первый элемент с autofocus, без него фокус попал бы на крестик закрытия -->
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" is-required>
                 <InputText
@@ -248,7 +268,6 @@ async function save(): Promise<void> {
                     :invalid="Boolean(fieldErrors.name)"
                     autofocus
                     fluid
-                    @blur="checkName"
                 />
             </FormField>
 
@@ -323,7 +342,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.initial_balance)"
                     fluid
-                    @blur="checkInitialBalance"
                 />
             </FormField>
 

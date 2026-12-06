@@ -32,6 +32,7 @@ interface TransferForm {
 }
 
 const NOTE_MAX_LENGTH = 255;
+const FORM_ID = "transfer-form";
 const FROM_INPUT_ID = "transfer-from-account";
 const FROM_LABEL_ID = buildLabelId(FROM_INPUT_ID);
 const TO_INPUT_ID = "transfer-to-account";
@@ -63,7 +64,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation } = useTransferMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<TransferForm>({
     fromAccountId: null,
@@ -72,6 +82,15 @@ const form = reactive<TransferForm>({
     amountIn: "",
     date: null,
     note: "",
+});
+
+clearErrorsOnChange({
+    from_account_id: () => form.fromAccountId,
+    to_account_id: () => form.toAccountId,
+    amount_out: () => form.amount,
+    amount_in: () => form.amountIn,
+    date: () => form.date,
+    note: () => form.note,
 });
 
 const formError = ref("");
@@ -218,6 +237,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames.value);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -250,6 +271,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -272,7 +295,7 @@ async function save(): Promise<void> {
         :close-on-escape="!isSaving"
         :close-button-props="closeButtonProps"
     >
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Откуда" :input-id="FROM_INPUT_ID" :error="fieldErrors.from_account_id" is-required>
                 <Select
                     v-model="form.fromAccountId"
@@ -315,7 +338,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount_out)"
                     fluid
-                    @blur="checkAmount"
                 />
             </FormField>
 
@@ -336,7 +358,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount_in)"
                     fluid
-                    @blur="checkAmountIn"
                 />
             </FormField>
 
@@ -362,7 +383,6 @@ async function save(): Promise<void> {
                     :maxlength="NOTE_MAX_LENGTH"
                     :invalid="Boolean(fieldErrors.note)"
                     fluid
-                    @blur="checkNote"
                 />
             </FormField>
 

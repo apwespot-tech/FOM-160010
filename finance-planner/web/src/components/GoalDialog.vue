@@ -37,6 +37,7 @@ const NAME_MAX_LENGTH = 100;
 // Выбор PrimeVue не показывает подпись у варианта со значением null, поэтому «без счёта» записан нулём: id счёта не бывает нулём
 const NO_ACCOUNT = 0;
 const DEFAULT_SAVED_AMOUNT = "0.00";
+const FORM_ID = "goal-form";
 const NAME_INPUT_ID = "goal-name";
 const TARGET_INPUT_ID = "goal-target";
 const DEADLINE_INPUT_ID = "goal-deadline";
@@ -63,7 +64,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useGoalMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<GoalForm>({
     name: "",
@@ -71,6 +81,14 @@ const form = reactive<GoalForm>({
     deadline: null,
     accountChoice: NO_ACCOUNT,
     savedAmount: DEFAULT_SAVED_AMOUNT,
+});
+
+clearErrorsOnChange({
+    name: () => form.name,
+    target_amount: () => form.targetAmount,
+    deadline: () => form.deadline,
+    account_id: () => form.accountChoice,
+    saved_amount: () => form.savedAmount,
 });
 
 const formError = ref("");
@@ -224,6 +242,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -267,6 +287,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -281,7 +303,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" is-required>
                 <InputText
                     :id="NAME_INPUT_ID"
@@ -291,7 +313,6 @@ async function save(): Promise<void> {
                     :invalid="Boolean(fieldErrors.name)"
                     autofocus
                     fluid
-                    @blur="checkName"
                 />
             </FormField>
 
@@ -305,7 +326,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.target_amount)"
                     fluid
-                    @blur="checkTarget"
                 />
             </FormField>
 
@@ -354,7 +374,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.saved_amount)"
                     fluid
-                    @blur="checkSaved"
                 />
             </FormField>
 
