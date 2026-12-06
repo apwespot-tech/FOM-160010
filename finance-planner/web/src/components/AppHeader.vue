@@ -136,7 +136,8 @@ watch(
                     <div class="app-header__user">
                         <span class="app-header__username" :title="username">{{ username }}</span>
                         <div class="app-header__user-actions">
-                            <Button label="Профиль" severity="secondary" size="small" text @click="openProfile" />
+                            <!-- Кнопка с рамкой, как «Выйти»: без рамки серая «Профиль» рядом с логином читалась как подпись -->
+                            <Button label="Профиль" severity="secondary" size="small" outlined @click="openProfile" />
                             <Button
                                 label="Выйти"
                                 severity="secondary"

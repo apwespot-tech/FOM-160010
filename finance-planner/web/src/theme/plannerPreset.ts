@@ -66,6 +66,19 @@ export const plannerPreset = definePreset(Aura, {
                 },
             },
         },
+        // Рамка вторичной кнопки с обводкой и есть её сигнификатор: цветом рамки карточек (1.26:1) кнопка «Профиль» рядом
+        // с логином читалась как подпись. Рамка полей ввода даёт 3.44:1 на карточке и в шапке, 3.74:1 на фоне страницы
+        button: {
+            colorScheme: {
+                dark: {
+                    outlined: {
+                        secondary: {
+                            borderColor: "var(--color-border-strong)",
+                        },
+                    },
+                },
+            },
+        },
         skeleton: {
             colorScheme: {
                 dark: {
