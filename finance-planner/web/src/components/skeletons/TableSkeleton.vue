@@ -159,5 +159,20 @@ function listButtons(column: TableSkeletonColumn): number[] {
     .table-skeleton__buttons {
         gap: 0;
     }
+
+    /* Кнопки строк на телефоне 2.75rem, как в настоящих таблицах. Skeleton задаёт размер в атрибуте style, поэтому
+       перебить его можно только с !important */
+    .table-skeleton__buttons :deep(.p-skeleton) {
+        width: 2.75rem !important;
+        height: 2.75rem !important;
+    }
+}
+
+/* Уже 360 px кнопки строк операций 2.25rem, у правил колонок меньше, и кнопки остаются 2.75rem */
+@media (max-width: 22.4375rem) {
+    .table-skeleton:not(.table-skeleton--compact) .table-skeleton__buttons :deep(.p-skeleton) {
+        width: 2.25rem !important;
+        height: 2.25rem !important;
+    }
 }
 </style>

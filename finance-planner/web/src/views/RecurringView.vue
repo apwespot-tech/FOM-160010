@@ -518,6 +518,12 @@ function confirmRemoval(rule: RecurringRule): void {
         gap: 0;
     }
 
+    /* На телефоне кнопки строк 2.75rem, как в таблице операций: в крупную цель пальцем попасть легче */
+    .rules-table__actions :deep(.p-button.p-button-icon-only) {
+        width: 2.75rem;
+        height: 2.75rem;
+    }
+
     .rules-table :deep(.rules-table__actions-header) {
         width: auto;
     }

@@ -454,7 +454,7 @@ function requestTransferRemoval(operation: Operation): void {
         width: auto;
     }
 
-    /* На ширине 320 px шестизначная сумма, подпись перевода и две кнопки занимают всю строку: поля ячеек и кнопок поуже */
+    /* На ширине 320 px шестизначная сумма, подпись перевода и две кнопки занимают всю строку: поля ячеек поуже */
     .operations-table :deep(.p-datatable-tbody > tr > td),
     .operations-table :deep(.p-datatable-thead > tr > th) {
         padding: 0.625rem 0.125rem;
@@ -472,13 +472,23 @@ function requestTransferRemoval(operation: Operation): void {
         gap: 0;
     }
 
-    .operations-table__actions :deep(.p-button) {
-        width: 1.75rem;
-        height: 1.75rem;
+    /* На телефоне кнопки строк 2.75rem: в крупную цель пальцем попасть легче. Высота задана вместе с шириной, иначе
+       правило PrimeVue для круглой кнопки-значка оставляло овал 28 на 32 px */
+    .operations-table__actions :deep(.p-button.p-button-icon-only) {
+        width: 2.75rem;
+        height: 2.75rem;
     }
 
     .operations-table :deep(.operations-table__actions-header) {
         width: auto;
+    }
+}
+
+/* Уже 360 px шестизначная сумма и две кнопки по 2.75rem не помещаются в строку: кнопки 2.25rem, это выше минимума WCAG в 24 px */
+@media (max-width: 22.4375rem) {
+    .operations-table__actions :deep(.p-button.p-button-icon-only) {
+        width: 2.25rem;
+        height: 2.25rem;
     }
 }
 </style>
