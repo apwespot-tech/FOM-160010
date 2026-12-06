@@ -11,6 +11,7 @@ import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { ApiError, describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { listTimeZones } from "../utils/timeZones";
@@ -33,7 +34,7 @@ const username = computed(() => session.currentUser?.username ?? "");
 const currentTimeZone = computed(() => session.currentUser?.timeZone ?? "");
 const timeZones = computed(() => listTimeZones(currentTimeZone.value));
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 
 // Поле выбора PrimeVue — это span с ролью combobox: связь с подсказкой и начальный фокус диалога передаются ему через pass-through
@@ -116,7 +117,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

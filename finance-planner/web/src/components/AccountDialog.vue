@@ -16,6 +16,7 @@ import { useNotifier } from "../composables/useNotifier";
 import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, AccountKind } from "../types/ledger";
 import { describeCurrencyWithCode, listCurrencyOptions, RUBLE_CURRENCY } from "../utils/currencies";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
@@ -79,7 +80,7 @@ const isEditing = computed(() => props.account !== null);
 const header = computed(() => (isEditing.value ? "Изменить счёт" : "Новый счёт"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const fixedFacts = computed(() => describeFixedFacts(props.account));
 const currencyOptions = computed(() => listCurrencyOptions(ratesQuery.data.value ?? []));
@@ -298,6 +299,7 @@ async function save(): Promise<void> {
                         severity="secondary"
                         outlined
                         :loading="isCurrencyRetryRunning"
+                        :aria-busy="isCurrencyRetryRunning"
                         @click="retryCurrencyList"
                     />
                 </div>
@@ -333,7 +335,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

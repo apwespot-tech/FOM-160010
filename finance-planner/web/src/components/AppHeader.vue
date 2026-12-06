@@ -144,6 +144,7 @@ watch(
                                 outlined
                                 :loading="isLoggingOutVisible"
                                 :disabled="isLoggingOut"
+                                :aria-busy="isLoggingOut"
                                 @click="logOut"
                             />
                         </div>

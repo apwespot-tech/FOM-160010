@@ -20,6 +20,7 @@ import type { Account, Category, CategoryKind, Operation, OperationValues } from
 import { describeAccountChoice } from "../utils/accountOptions";
 import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
@@ -91,7 +92,7 @@ const isEditing = computed(() => props.operation !== null);
 const header = computed(() => (isEditing.value ? "Изменить операцию" : "Новая операция"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const kindFact = computed(() => `Вид: ${CATEGORY_KIND_LABELS[form.kind]}. Вид после создания не меняется`);
 const maxDate = computed(() => todayDate.value ?? undefined);
@@ -415,7 +416,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

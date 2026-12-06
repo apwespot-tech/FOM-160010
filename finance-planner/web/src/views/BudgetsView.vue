@@ -231,6 +231,7 @@ function confirmRemoval(budget: Budget): void {
                         outlined
                         :loading="isCopyingVisible"
                         :disabled="isCopying"
+                        :aria-busy="isCopying"
                         @click="copyFromPreviousMonth"
                     />
                 </div>
@@ -256,6 +257,7 @@ function confirmRemoval(budget: Budget): void {
                         text
                         :loading="isCopyingVisible"
                         :disabled="isCopying"
+                        :aria-busy="isCopying"
                         @click="copyFromPreviousMonth"
                     />
                 </div>

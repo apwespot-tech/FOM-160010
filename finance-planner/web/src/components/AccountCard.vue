@@ -68,6 +68,7 @@ function requestRemoval(): void {
                 :aria-label="removeLabel"
                 :loading="isBusyVisible"
                 :disabled="isBusy"
+                :aria-busy="isBusy"
                 @click="requestRemoval"
             />
         </footer>

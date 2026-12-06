@@ -57,9 +57,12 @@ const listError = ref("");
 
 const isBusy = computed(() => createMutation.isPending.value || renameMutation.isPending.value || deleteMutation.isPending.value);
 const closeButtonProps = computed(() => buildCloseButtonProps(isBusy.value));
-const isCreatingVisible = useDelayedFlag(computed(() => createMutation.isPending.value));
-const isRenamingVisible = useDelayedFlag(computed(() => renameMutation.isPending.value));
-const isDeletingVisible = useDelayedFlag(computed(() => deleteMutation.isPending.value));
+const isCreating = computed(() => createMutation.isPending.value);
+const isRenaming = computed(() => renameMutation.isPending.value);
+const isDeleting = computed(() => deleteMutation.isPending.value);
+const isCreatingVisible = useDelayedFlag(isCreating);
+const isRenamingVisible = useDelayedFlag(isRenaming);
+const isDeletingVisible = useDelayedFlag(isDeleting);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
 const renameDescribedBy = computed(() => (renameError.value ? RENAME_ERROR_ID : undefined));
 
@@ -360,7 +363,7 @@ function close(): void {
                 </div>
 
                 <div>
-                    <Button type="submit" label="Добавить категорию" :loading="isCreatingVisible" :disabled="isBusy" />
+                    <Button type="submit" label="Добавить категорию" :loading="isCreatingVisible" :disabled="isBusy" :aria-busy="isCreating" />
                 </div>
             </form>
 
@@ -391,6 +394,7 @@ function close(): void {
                                     size="small"
                                     :loading="isRenamingVisible"
                                     :disabled="isBusy"
+                                    :aria-busy="isRenaming"
                                     @click="saveRename(category)"
                                 />
                                 <Button
@@ -429,6 +433,7 @@ function close(): void {
                                     severity="danger"
                                     :loading="isDeletingVisible"
                                     :disabled="isBusy"
+                                    :aria-busy="isDeleting"
                                     @click="removeCategory(category)"
                                 />
                             </div>

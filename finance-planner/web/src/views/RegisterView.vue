@@ -12,6 +12,7 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { ApiError, describeError, LOST_RESPONSE_REGISTRATION_HINT } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { checkNewPassword, checkNewUsername, checkPasswordConfirmation, PASSWORD_MIN_LENGTH } from "../utils/formChecks";
 import { NON_BREAKING_SPACE } from "../utils/money";
 import { buildReturnQuery, readReturnPath } from "../utils/returnPath";
@@ -33,7 +34,7 @@ const formError = ref("");
 const isSubmitting = ref(false);
 
 const isSubmittingVisible = useDelayedFlag(isSubmitting);
-const submitLabel = computed(() => (isSubmittingVisible.value ? "Регистрация…" : "Зарегистрироваться"));
+const submitAriaLabel = computed(() => readBusyAriaLabel(isSubmittingVisible.value, "Регистрация…"));
 const usernameDescription = computed(() => describeInput(USERNAME_INPUT_ID, "username", { hasHint: true, isRequired: true }));
 const passwordDescription = computed(() => describeInput(PASSWORD_INPUT_ID, "password", { hasHint: true, isRequired: true }));
 const confirmationDescription = computed(() => describeInput(CONFIRMATION_INPUT_ID, "passwordConfirmation", { isRequired: true }));
@@ -131,7 +132,15 @@ async function submit(): Promise<void> {
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
-            <Button type="submit" :label="submitLabel" :loading="isSubmittingVisible" :disabled="isSubmitting" fluid />
+            <Button
+                type="submit"
+                label="Зарегистрироваться"
+                :aria-label="submitAriaLabel"
+                :loading="isSubmittingVisible"
+                :disabled="isSubmitting"
+                :aria-busy="isSubmitting"
+                fluid
+            />
         </form>
 
         <p class="auth-links">

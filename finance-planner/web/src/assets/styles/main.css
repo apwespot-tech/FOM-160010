@@ -175,6 +175,24 @@ a:focus-visible {
     visibility: hidden;
 }
 
+/* Кнопка во время своего запроса не принимает повторное нажатие, но не тускнеет, как неактивная: загрузка и недоступность
+   разные состояния. Спиннер встаёт на место подписи, а не перед ней, поэтому кнопка не становится шире и соседняя
+   «Отмена» не сдвигается. Подпись остаётся в разметке прозрачной: по ней кнопку называет экранный диктор */
+.p-button[aria-busy="true"]:disabled {
+    opacity: 1;
+    cursor: progress;
+}
+
+.p-button-loading .p-button-label {
+    color: transparent;
+}
+
+.p-button-loading .p-button-loading-icon {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+}
+
 .auth-form {
     display: grid;
     gap: 1rem;

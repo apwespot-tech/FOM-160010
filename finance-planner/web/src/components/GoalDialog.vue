@@ -18,6 +18,7 @@ import type { Goal, GoalValues } from "../types/planning";
 import { describeAccountWithBalance } from "../utils/accountOptions";
 import { RUBLE_CURRENCY } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
@@ -78,7 +79,7 @@ const isEditing = computed(() => props.goal !== null);
 const header = computed(() => (isEditing.value ? "Изменить цель" : "Новая цель"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const isManual = computed(() => form.accountChoice === NO_ACCOUNT);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
@@ -360,7 +361,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>
