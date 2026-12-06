@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAmountLabel, describeCurrencyName, describeExchangeDifference, isForeignCurrency, listCurrencyOptions } from "./currencies";
+import {
+    buildAmountLabel,
+    describeCurrencyName,
+    describeCurrencyWithCode,
+    describeExchangeDifference,
+    isForeignCurrency,
+    listCurrencyOptions,
+} from "./currencies";
 import { NON_BREAKING_SPACE } from "./money";
 import type { ExchangeRate } from "../types/currencies";
 
@@ -19,7 +26,7 @@ describe("currency names", () => {
 });
 
 describe("listCurrencyOptions", () => {
-    it("puts the rouble first and the rest by name", () => {
+    it("puts the ruble first and the rest by name", () => {
         const options = listCurrencyOptions([buildRate("USD"), buildRate("CNY"), buildRate("EUR")]);
         const codes = options.map((option) => option.value);
 
@@ -27,13 +34,13 @@ describe("listCurrencyOptions", () => {
         expect(options[0].label).toBe("Российский рубль (RUB)");
     });
 
-    it("offers only the rouble before the first rates are loaded", () => {
+    it("offers only the ruble before the first rates are loaded", () => {
         expect(listCurrencyOptions([]).map((option) => option.value)).toEqual(["RUB"]);
     });
 });
 
 describe("isForeignCurrency", () => {
-    it("tells the rouble apart from other currencies", () => {
+    it("tells the ruble apart from other currencies", () => {
         expect(isForeignCurrency("RUB")).toBe(false);
         expect(isForeignCurrency("USD")).toBe(true);
     });
@@ -52,18 +59,28 @@ describe("buildAmountLabel", () => {
 
 describe("describeExchangeDifference", () => {
     it("calls a positive difference a loss and shows it without a sign", () => {
-        const expectedText = { isGain: false, label: "Потеря на обмене", amountText: `190.56${NON_BREAKING_SPACE}₽` };
+        const expectedText = { isGain: false, label: "потеря на обмене", amountText: `190.56${NON_BREAKING_SPACE}₽` };
 
         expect(describeExchangeDifference("190.56")).toEqual(expectedText);
     });
 
     it("calls a negative difference a gain", () => {
-        const expectedText = { isGain: true, label: "Выгода от обмена", amountText: `50.00${NON_BREAKING_SPACE}₽` };
+        const expectedText = { isGain: true, label: "выгода от обмена", amountText: `50.00${NON_BREAKING_SPACE}₽` };
 
         expect(describeExchangeDifference("-50.00")).toEqual(expectedText);
     });
 
     it("has nothing to say about a zero difference", () => {
         expect(describeExchangeDifference("0.00")).toBeNull();
+    });
+});
+
+describe("describeCurrencyWithCode", () => {
+    it("puts the code in brackets after the name", () => {
+        expect(describeCurrencyWithCode("USD")).toBe("Доллар США (USD)");
+    });
+
+    it("avoids double brackets when the name already has them", () => {
+        expect(describeCurrencyWithCode("XDR")).toBe("СДР (специальные права заимствования), XDR");
     });
 });

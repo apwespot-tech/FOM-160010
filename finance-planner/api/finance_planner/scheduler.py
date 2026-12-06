@@ -3,7 +3,7 @@ import signal
 import time
 from types import FrameType
 
-from django.db import close_old_connections, connections
+from django.db import close_old_connections, connection, connections, OperationalError
 
 from currencies.cbr_client import RateFormatError, RateSourceError
 from currencies.services import load_missing_rates
@@ -20,6 +20,7 @@ RULES_INTERVAL_SECONDS = 3600
 RATES_INTERVAL_SECONDS = 3600
 # Пауза между проверками идёт короткими отрезками: так остановка по сигналу не ждёт конца минуты
 SLEEP_SLICE_SECONDS = 1
+DATABASE_RETRY_SECONDS = 5
 
 
 def is_interval_over(last_run_at: float | None, interval_seconds: float) -> bool:
@@ -118,8 +119,8 @@ class Scheduler:
         if result.is_interrupted:
             logger.info("Прогон прерван остановкой, остальные правила применятся при следующем запуске")
 
-    def sleep_until_next_tick(self) -> None:
-        deadline = time.monotonic() + self.tick_seconds
+    def pause(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
 
         while not self.is_stop_requested:
             remaining_seconds = deadline - time.monotonic()
@@ -129,8 +130,39 @@ class Scheduler:
 
             time.sleep(min(SLEEP_SLICE_SECONDS, remaining_seconds))
 
+    def sleep_until_next_tick(self) -> None:
+        self.pause(self.tick_seconds)
+
+    @staticmethod
+    def is_database_ready() -> bool:
+        try:
+            connection.ensure_connection()
+        except OperationalError:
+            return False
+
+        return True
+
+    def wait_for_database(self) -> None:
+        # После перезагрузки сервера Docker поднимает контейнеры с restart: unless-stopped без учёта depends_on, и база может
+        # стартовать позже планировщика. Первые прогоны ждут её: иначе они упали бы, а повторились только через час
+        has_waited = False
+
+        while not self.is_stop_requested:
+            if self.is_database_ready():
+                break
+
+            if not has_waited:
+                logger.warning("База пока недоступна, планировщик ждёт её")
+                has_waited = True
+
+            self.pause(DATABASE_RETRY_SECONDS)
+
+        if has_waited and not self.is_stop_requested:
+            logger.info("База доступна, планировщик начинает прогоны")
+
     def run(self) -> None:
         logger.info("Планировщик запущен")
+        self.wait_for_database()
 
         while not self.is_stop_requested:
             # Курсы проверяются раньше правил: операция правила по счёту в валюте фиксирует последний курс с датой не позже

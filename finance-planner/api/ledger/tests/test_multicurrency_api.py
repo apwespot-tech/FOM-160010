@@ -224,10 +224,14 @@ def test_rate_set_for_a_later_day_is_not_used_yet(csrf_client: Client, dollar_ac
     make_rate("USD", date(2026, 11, 22), "99.0000")
     rates_response = csrf_client.get("/api/exchange-rates")
     account_response = csrf_client.get(f"{ACCOUNTS_URL}/{dollar_account.id}")
+    accounts_response = csrf_client.get(ACCOUNTS_URL)
+    summary_response = csrf_client.get("/api/summary")
 
     assert rates_response.json()["items"][0]["date"] == "2026-11-18"
     assert account_response.json()["rate_date"] == "2026-11-18"
     assert account_response.json()["balance_rub"] == "8250.00"
+    assert accounts_response.json()["total_balance"] == "8250.00"
+    assert summary_response.json()["total_balance"] == "8250.00"
 
 
 AMOUNTS = strategies.decimals(min_value=Decimal("0.01"), max_value=Decimal("99999.99"), places=2)

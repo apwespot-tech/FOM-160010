@@ -15,7 +15,7 @@ import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, AccountKind } from "../types/ledger";
-import { describeCurrencyName, listCurrencyOptions, RUBLE_CURRENCY } from "../utils/currencies";
+import { describeCurrencyWithCode, listCurrencyOptions, RUBLE_CURRENCY } from "../utils/currencies";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
 import { buildLabelId } from "../utils/formIds";
@@ -71,6 +71,9 @@ const form = reactive<AccountForm>({
 });
 
 const formError = ref("");
+// Сбой списка валют помнится до удачного ответа. Повтор возвращает запрос без данных в состояние pending, и без этого
+// сообщение с кнопкой «Повторить» пропадало бы на время повтора вместе с фокусом
+const hasCurrencyListFailed = ref(false);
 
 const isEditing = computed(() => props.account !== null);
 const header = computed(() => (isEditing.value ? "Изменить счёт" : "Новый счёт"));
@@ -81,7 +84,9 @@ const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const fixedFacts = computed(() => describeFixedFacts(props.account));
 const currencyOptions = computed(() => listCurrencyOptions(ratesQuery.data.value ?? []));
 const isCurrencyListLoading = computed(() => ratesQuery.isFetching.value && ratesQuery.data.value === undefined);
-const isCurrencyListFailed = computed(() => ratesQuery.isError.value && ratesQuery.data.value === undefined);
+const isCurrencyListLoadingVisible = useDelayedFlag(isCurrencyListLoading);
+const isCurrencyListFailed = computed(() => hasCurrencyListFailed.value && ratesQuery.data.value === undefined);
+const isCurrencyRetryRunning = computed(() => isCurrencyListFailed.value && ratesQuery.isFetching.value);
 const balanceCurrency = computed(() => props.account?.currency ?? form.currency);
 const balanceLabel = computed(() => `Начальный остаток, ${describeCurrency(balanceCurrency.value)}`);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
@@ -96,14 +101,35 @@ function describeFixedFacts(account: Account | null): string {
         return "";
     }
 
-    const currencyName = describeCurrencyName(account.currency);
+    const currencyText = describeCurrencyWithCode(account.currency);
 
-    return `Тип: ${ACCOUNT_KIND_LABELS[account.kind]}, валюта: ${currencyName} (${account.currency})`;
+    return `Тип: ${ACCOUNT_KIND_LABELS[account.kind]}. Валюта: ${currencyText}`;
 }
 
 function retryCurrencyList(): void {
+    // Фокус переходит на выбор валюты: после удачного повтора сообщение с кнопкой исчезнет, а фокус не потеряется
+    document.getElementById(CURRENCY_INPUT_ID)?.focus();
     void ratesQuery.refetch();
 }
+
+watch(
+    () => ratesQuery.isError.value,
+    (isError) => {
+        if (isError) {
+            hasCurrencyListFailed.value = true;
+        }
+    },
+    { immediate: true },
+);
+
+watch(
+    () => ratesQuery.data.value,
+    (rates) => {
+        if (rates !== undefined) {
+            hasCurrencyListFailed.value = false;
+        }
+    },
+);
 
 function resetForm(): void {
     const account = props.account;
@@ -256,7 +282,7 @@ async function save(): Promise<void> {
                     option-label="label"
                     option-value="value"
                     :invalid="Boolean(fieldErrors.currency)"
-                    :loading="isCurrencyListLoading"
+                    :loading="isCurrencyListLoadingVisible"
                     filter
                     filter-placeholder="Поиск валюты"
                     fluid
@@ -266,7 +292,14 @@ async function save(): Promise<void> {
             <Message v-if="!isEditing && isCurrencyListFailed" severity="warn" :closable="false">
                 <div class="inline-notice">
                     <span>{{ CURRENCY_LIST_FAILED_TEXT }}</span>
-                    <Button label="Повторить" size="small" severity="secondary" outlined @click="retryCurrencyList" />
+                    <Button
+                        label="Повторить"
+                        size="small"
+                        severity="secondary"
+                        outlined
+                        :loading="isCurrencyRetryRunning"
+                        @click="retryCurrencyList"
+                    />
                 </div>
             </Message>
 

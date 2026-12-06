@@ -220,7 +220,8 @@ async function removeTransfer(transferId: number): Promise<void> {
     }
 }
 
-// Перевод удаляется целиком, поэтому в подтверждении сумма без знака: у списания и зачисления она одна
+// Перевод удаляется целиком, а в подтверждении стоит сумма нажатой операции без знака. При одной валюте у списания
+// и зачисления она одна, а при переводе между валютами это сумма в валюте счёта нажатой операции
 function confirmTransferRemoval(operation: Operation): void {
     const transferId = operation.transferId;
 

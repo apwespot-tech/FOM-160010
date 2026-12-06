@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from email.message import Message
+import itertools
 from unittest import mock
 from urllib.error import URLError
 
@@ -124,7 +125,8 @@ def test_xml_in_windows_1251_is_accepted() -> None:
 def build_response(content: bytes, content_type: str = "application/xml; charset=windows-1251") -> mock.MagicMock:
     response = mock.MagicMock()
     response.headers = build_headers(content_type)
-    response.read.return_value = content
+    # Ответ читается кусками до пустого куска, как у настоящего сокета
+    response.read.side_effect = [content, b""]
     response.__enter__.return_value = response
 
     return response
@@ -171,6 +173,20 @@ def test_oversized_response_is_rejected() -> None:
     response = build_response(oversized_content)
 
     with mock.patch.object(cbr_client, "urlopen", return_value=response), pytest.raises(RateFormatError):
+        cbr_client.fetch_daily_rates(date(2026, 12, 4))
+
+
+def test_slow_response_is_cut_by_the_total_deadline() -> None:
+    # Каждый кусок приходит в пределах тайм-аута сокета, но весь ответ не укладывается в общий срок
+    response = build_response(b"")
+    response.read.side_effect = itertools.repeat(b"<")
+    clock = itertools.chain([0.0, 1.0], itertools.repeat(cbr_client.TOTAL_READ_SECONDS + 1.0))
+
+    with (
+        mock.patch.object(cbr_client, "urlopen", return_value=response),
+        mock.patch.object(cbr_client.time, "monotonic", side_effect=lambda: next(clock)),
+        pytest.raises(RateSourceError),
+    ):
         cbr_client.fetch_daily_rates(date(2026, 12, 4))
 
 

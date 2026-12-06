@@ -43,7 +43,7 @@ const DATE_HINT = "Не позже сегодняшнего дня";
 const NOTE_HINT = "Попадёт в обе операции перевода";
 const TRANSFER_BALANCE_FACT = "Общий баланс от перевода не меняется";
 // Между валютами зачисленную сумму назначает банк, поэтому её вводят вручную, а разницу с курсом Банка России считает сервер
-const CROSS_CURRENCY_FACT = "Отклонение от курса Банка России запишется как курсовая разница и в сводке будет отдельно от расходов";
+const CROSS_CURRENCY_FACT = "Отклонение от курса Банка России станет курсовой разницей: сводка покажет её отдельно от доходов и расходов";
 const TRANSFER_EDIT_FACT = "Изменить перевод нельзя: ошибочный удаляется и записывается заново";
 const AMOUNT_IN_HINT = "Сколько пришло на счёт зачисления по курсу банка";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
@@ -235,7 +235,7 @@ function describeCreatedTransfer(exchangeDifference: string): string {
         return "Перевод добавлен";
     }
 
-    return `Перевод добавлен. ${difference.label} ${difference.amountText}`;
+    return `Перевод добавлен. Курсовая разница: ${difference.label} ${difference.amountText}`;
 }
 
 async function save(): Promise<void> {

@@ -2,8 +2,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from email.message import Message
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
 import re
+import time
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ElementTree
@@ -13,6 +14,10 @@ from currencies.models import CURRENCY_CODE_PATTERN
 DAILY_RATES_URL = "https://www.cbr.ru/scripts/XML_daily.asp"
 RATE_HISTORY_URL = "https://www.cbr.ru/scripts/XML_dynamic.asp"
 TIMEOUT_SECONDS = 10
+# Тайм-аут сокета ограничивает одно чтение, а не весь ответ: сервер, который отдаёт ответ по байту, держал бы загрузку часами,
+# а с ней и прогон правил в том же цикле планировщика. Поэтому у чтения ответа есть общий срок
+TOTAL_READ_SECONDS = 30
+READ_CHUNK_BYTES = 64 * 1024
 # Курсы на день весят около 10 КБ, история одной валюты за год около 30 КБ. Ответ больше двух мегабайт значит, что пришло не то
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 EXPECTED_CHARSET = "windows-1251"
@@ -61,7 +66,30 @@ def check_content_type(headers: Message) -> None:
     charset = headers.get_content_charset()
 
     if content_type not in XML_CONTENT_TYPES or charset != EXPECTED_CHARSET:
-        raise RateFormatError(f"Неожиданный тип ответа: {content_type}, кодировка {charset}")
+        raise RateFormatError(f"Неожиданный тип ответа: «{content_type}», кодировка «{charset}»")
+
+
+def read_response(response: HTTPResponse) -> bytes:
+    deadline = time.monotonic() + TOTAL_READ_SECONDS
+    chunks = []
+    received_bytes = 0
+
+    while True:
+        if time.monotonic() > deadline:
+            raise RateSourceError("Банк России отвечает слишком долго")
+
+        chunk = response.read(READ_CHUNK_BYTES)
+
+        if not chunk:
+            break
+
+        chunks.append(chunk)
+        received_bytes += len(chunk)
+
+        if received_bytes > MAX_RESPONSE_BYTES:
+            raise RateFormatError("Ответ больше ожидаемого")
+
+    return b"".join(chunks)
 
 
 def download(url: str) -> bytes:
@@ -71,14 +99,10 @@ def download(url: str) -> bytes:
     try:
         with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             check_content_type(response.headers)
-            content = response.read(MAX_RESPONSE_BYTES + 1)
+
+            return read_response(response)
     except (OSError, HTTPException) as error:
         raise RateSourceError(f"Банк России не ответил: {error}") from error
-
-    if len(content) > MAX_RESPONSE_BYTES:
-        raise RateFormatError("Ответ больше ожидаемого")
-
-    return content
 
 
 def read_declared_encoding(content: bytes) -> str:
@@ -106,7 +130,7 @@ def parse_xml(content: bytes) -> ElementTree.Element:
         raise RateFormatError(f"Ответ не разбирается как XML: {error}") from error
 
     if root.tag != "ValCurs":
-        raise RateFormatError(f"Неожиданный корневой элемент {root.tag}")
+        raise RateFormatError(f"Неожиданный корневой элемент «{root.tag}»")
 
     return root
 
@@ -115,7 +139,7 @@ def read_child_text(element: ElementTree.Element, tag: str) -> str:
     child = element.find(tag)
 
     if child is None or child.text is None:
-        raise RateFormatError(f"В ответе нет поля {tag}")
+        raise RateFormatError(f"В ответе нет поля «{tag}»")
 
     return child.text
 
@@ -186,7 +210,7 @@ def parse_daily_rates(content: bytes) -> DailyRates:
         currency = parse_currency_code(read_child_text(currency_element, "CharCode"))
 
         if currency in currency_ids:
-            raise RateFormatError(f"Валюта {currency} повторяется в ответе")
+            raise RateFormatError(f"Валюта «{currency}» повторяется в ответе")
 
         currency_ids[currency] = parse_currency_id(currency_element.get("ID"))
         nominal = parse_nominal(read_child_text(currency_element, "Nominal"))
@@ -214,7 +238,7 @@ def parse_rate_history(content: bytes, currency: str, currency_id: str) -> list[
         rate_date = parse_response_date(record.get("Date"))
 
         if rate_date in seen_dates:
-            raise RateFormatError(f"Дата {rate_date} повторяется в истории {currency}")
+            raise RateFormatError(f"Дата «{rate_date}» повторяется в истории «{currency}»")
 
         seen_dates.add(rate_date)
         nominal = parse_nominal(read_child_text(record, "Nominal"))

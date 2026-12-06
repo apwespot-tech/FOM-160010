@@ -13,13 +13,10 @@ CENT = Decimal("0.01")
 
 
 class ExchangeRateQuerySet(models.QuerySet):
-    def latest_by_currency(self, on_date: date | None = None) -> ExchangeRateQuerySet:
+    def latest_by_currency(self, on_date: date) -> ExchangeRateQuerySet:
         # По одному курсу на валюту: последний с датой не позже заданной. DISTINCT ON оставляет у каждой валюты первую строку
-        # после сортировки по дате от поздней к ранней
-        rates = self
-
-        if on_date is not None:
-            rates = rates.filter(date__lte=on_date)
+        # после сортировки по дате от поздней к ранней. Дата обязательна: без неё в выборку попал бы курс на завтра
+        rates = self.filter(date__lte=on_date)
 
         return rates.order_by("currency", "-date").distinct("currency")
 

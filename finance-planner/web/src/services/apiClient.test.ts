@@ -6,7 +6,9 @@ import {
     collectFieldErrors,
     describeError,
     describeWait,
+    isServerFailureWithNumber,
     LOST_RESPONSE_DIALOG_HINT,
+    LOST_RESPONSE_REGISTRATION_HINT,
     mergeSignals,
     requestJson,
     setUnauthenticatedHandler,
@@ -290,10 +292,19 @@ describe("requestJson", () => {
     });
 
     it("passes a cancellation during the body read through unchanged", async () => {
+        // Заголовки уже пришли, и отмена случается, пока читается тело
         const controller = new AbortController();
         const abortError = new DOMException("The operation was aborted", "AbortError");
-        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createBrokenBodyResponse(abortError)));
-        controller.abort();
+        const headers = new Headers({ "Content-Type": "application/json" });
+
+        const readBodyAndAbort = (): Promise<unknown> => {
+            controller.abort();
+
+            return Promise.reject(abortError);
+        };
+
+        const response = { ok: true, status: 200, headers, json: readBodyAndAbort } as unknown as Response;
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
 
         await expect(requestJson("/api/operations", { signal: controller.signal })).rejects.toBe(abortError);
     });
@@ -334,9 +345,27 @@ describe("describeError", () => {
             lostResponseStart: "Связь с сервером прервалась",
         });
 
-        const expectedHint = "но изменение могло сохраниться. Закройте окно и проверьте список, прежде чем повторить";
+        const expectedHint = "но изменение могло сохраниться. Нажмите «Отмена» и проверьте список, прежде чем повторить";
 
         expect(describeError(error, LOST_RESPONSE_DIALOG_HINT)).toBe(`Связь с сервером прервалась, ${expectedHint}`);
+    });
+
+    it("suggests signing in after a lost registration response", () => {
+        const error = new ApiError(null, "timeout", "Сервер не ответил", { isOutcomeUnknown: true, lostResponseStart: "Сервер не ответил" });
+
+        const expectedText = "Сервер не ответил, но регистрация могла пройти. Попробуйте войти с этим логином";
+
+        expect(describeError(error, LOST_RESPONSE_REGISTRATION_HINT)).toBe(expectedText);
+    });
+
+    it("keeps a numbered failure apart from other errors", () => {
+        const numberedFailure = new ApiError(500, "internal_error", "Сбой", { requestId: "0b8e" });
+        const refusal = new ApiError(404, "not_found", "Объект не найден", { requestId: "0b8f" });
+        const proxyFailure = new ApiError(502, "unexpected_response", "Сервер ответил неожиданно");
+
+        expect(isServerFailureWithNumber(numberedFailure)).toBe(true);
+        expect(isServerFailureWithNumber(refusal)).toBe(false);
+        expect(isServerFailureWithNumber(proxyFailure)).toBe(false);
     });
 
     it("describes an unknown error as an unexpected answer", () => {

@@ -2,9 +2,12 @@ import type { CurrencyOption, ExchangeRate } from "../types/currencies";
 import { describeCurrency, formatMoney, isZeroAmount } from "./money";
 
 export const RUBLE_CURRENCY = "RUB";
+// Одна формулировка на странице счетов и на сводке: остаток в валюте пересчитан по последнему курсу с датой не позже сегодня
+export const FOREIGN_BALANCE_NOTE = "Счета в валюте пересчитаны в рубли по последнему курсу Банка России";
 const AMOUNT_LABEL = "Сумма";
-const EXCHANGE_LOSS_LABEL = "Потеря на обмене";
-const EXCHANGE_GAIN_LABEL = "Выгода от обмена";
+// Слова стоят после «Курсовая разница:», поэтому со строчной буквы
+const EXCHANGE_LOSS_LABEL = "потеря на обмене";
+const EXCHANGE_GAIN_LABEL = "выгода от обмена";
 
 // Названия валют сервер не хранит: их по-русски даёт сам браузер. Если код ему незнаком, остаётся код
 const CURRENCY_NAME_FORMATTER = new Intl.DisplayNames(["ru"], { type: "currency", fallback: "code" });
@@ -21,10 +24,19 @@ export function describeCurrencyName(currencyCode: string): string {
     return name.charAt(0).toLocaleUpperCase("ru") + name.slice(1);
 }
 
-function buildCurrencyOption(currencyCode: string): CurrencyOption {
+// Код валюты обычно идёт в скобках после названия. Если скобки уже есть в самом названии, как у СДР, код ставится через запятую
+export function describeCurrencyWithCode(currencyCode: string): string {
     const name = describeCurrencyName(currencyCode);
 
-    return { value: currencyCode, label: `${name} (${currencyCode})` };
+    if (name.includes("(")) {
+        return `${name}, ${currencyCode}`;
+    }
+
+    return `${name} (${currencyCode})`;
+}
+
+function buildCurrencyOption(currencyCode: string): CurrencyOption {
+    return { value: currencyCode, label: describeCurrencyWithCode(currencyCode) };
 }
 
 // Рубль первым, остальные валюты по названию: в форме счёта ищут валюту по названию, а не по коду

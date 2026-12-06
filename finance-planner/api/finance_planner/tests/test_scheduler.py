@@ -2,6 +2,7 @@ from collections.abc import Callable
 import signal
 from unittest import mock
 
+from django.db import OperationalError
 import pytest
 
 from currencies.cbr_client import RateFormatError, RateSourceError
@@ -17,6 +18,7 @@ def quiet_database(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     connections = mock.Mock()
     monkeypatch.setattr(scheduler_module, "close_old_connections", mock.Mock())
     monkeypatch.setattr(scheduler_module, "connections", connections)
+    monkeypatch.setattr(scheduler_module, "connection", mock.Mock())
 
     return connections
 
@@ -225,3 +227,37 @@ def test_interrupted_run_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     # О сигнале пишет уже цикл после остановки, а не обработчик сигнала
     assert "Прогон прерван остановкой, остальные правила применятся при следующем запуске" in logged_messages
     assert "Получен сигнал %s" in logged_messages
+
+
+def test_first_runs_wait_for_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    # После перезагрузки сервера база может подняться позже планировщика: он ждёт её, а не теряет первый прогон
+    scheduler = Scheduler()
+    connection = mock.Mock()
+    connection.ensure_connection.side_effect = [OperationalError("база ещё стартует"), OperationalError("база ещё стартует"), None]
+    logger = mock.Mock()
+    pause = mock.Mock()
+    monkeypatch.setattr(scheduler_module, "connection", connection)
+    monkeypatch.setattr(scheduler_module, "logger", logger)
+    monkeypatch.setattr(scheduler, "pause", pause)
+    scheduler.wait_for_database()
+
+    assert connection.ensure_connection.call_count == 3
+    assert pause.call_args_list == [mock.call(scheduler_module.DATABASE_RETRY_SECONDS)] * 2
+    assert logger.warning.call_count == 1
+    assert logger.info.call_args.args == ("База доступна, планировщик начинает прогоны",)
+
+
+def test_stop_request_ends_the_wait_for_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    scheduler = Scheduler()
+    connection = mock.Mock()
+    connection.ensure_connection.side_effect = OperationalError("базы нет")
+
+    def pause_and_receive_signal(seconds: float) -> None:
+        scheduler.request_stop(signal.SIGTERM, None)
+
+    monkeypatch.setattr(scheduler_module, "connection", connection)
+    monkeypatch.setattr(scheduler, "pause", pause_and_receive_signal)
+    scheduler.wait_for_database()
+
+    assert connection.ensure_connection.call_count == 1
+    assert scheduler.is_stop_requested

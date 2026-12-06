@@ -4,6 +4,8 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 TRUE_VALUES = {"1", "on", "true", "yes"}
+# Так помечены секреты в образцах config/.env.example и config/.env.production.example
+PLACEHOLDER_SECRET = "REPLACE-THIS"
 
 
 def read_required_variable(name: str) -> str:
@@ -110,6 +112,14 @@ if not DEBUG:
     # Проверка здоровья контейнера идёт по HTTP внутри сети
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+    # Счётчики ограничителя попыток должны быть общими для всех воркеров Gunicorn, иначе каждый считал бы свою квоту.
+    # Кэш лежит в таблице базы, её создаёт createcachetable в serve.sh. В разработке один процесс runserver, и хватает памяти
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "planner_cache",
+        },
+    }
 
 # Предзагрузка HSTS требует заявки на свой домен в список браузеров, а у учебного проекта домена нет
 SILENCED_SYSTEM_CHECKS = ["security.W021"]
@@ -160,6 +170,10 @@ DATABASES = {
         },
     },
 }
+
+# Вне режима отладки заглушки вместо секретов недопустимы: с ними API запустился бы и выглядел рабочим
+if not DEBUG and PLACEHOLDER_SECRET in {SECRET_KEY, DATABASES["default"]["PASSWORD"]}:
+    raise ImproperlyConfigured(f"Замените {PLACEHOLDER_SECRET} в DJANGO_SECRET_KEY и POSTGRES_PASSWORD своими секретами")
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

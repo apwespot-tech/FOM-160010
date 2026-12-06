@@ -16,7 +16,7 @@ def parse_command_date(text: str) -> date:
     try:
         return date.fromisoformat(text)
     except ValueError as error:
-        raise CommandError(f"Даты {text} нет в календаре") from error
+        raise CommandError(f"Даты «{text}» нет в календаре") from error
 
 
 class Command(BaseCommand):

@@ -15,7 +15,7 @@ import { useSummaryQuery } from "../composables/useSummary";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/planning";
-import { describeExchangeDifference, isForeignCurrency } from "../utils/currencies";
+import { describeExchangeDifference, FOREIGN_BALANCE_NOTE, isForeignCurrency } from "../utils/currencies";
 import { readTodayInTimeZone } from "../utils/dates";
 import { readMonthBounds, readMonthOfDate } from "../utils/months";
 import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
@@ -59,9 +59,8 @@ const hasForeignAccounts = computed(() => accounts.value.some((account) => isFor
 const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", SUMMARY_CURRENCY));
 const incomeText = computed(() => formatMoney(data.value?.incomeTotal ?? "0.00", SUMMARY_CURRENCY));
 const expenseText = computed(() => formatMoney(data.value?.expenseTotal ?? "0.00", SUMMARY_CURRENCY));
-// Курсовая разница в доходы и расходы не входит: она видна отдельной строкой, если за месяц не равна нулю
+// Курсовая разница в доходы и расходы не входит: она видна отдельной строкой под итогами, если за месяц не равна нулю
 const exchangeDifference = computed(() => describeExchangeDifference(data.value?.exchangeDifference ?? "0.00"));
-const exchangeDifferenceTail = computed(() => (exchangeDifference.value?.isGain === true ? "в доходы не входит" : "в расходы не входит"));
 const budgets = computed(() => data.value?.budgets ?? []);
 const goals = computed(() => data.value?.goals ?? []);
 
@@ -172,7 +171,7 @@ function retryLoading(): void {
                         <p class="summary-figure__label">Общий баланс</p>
                         <p class="summary-figure__value money">{{ totalBalanceText }}</p>
                         <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
-                        <p v-if="hasForeignAccounts" class="summary-figure__hint">Счета в валюте пересчитаны в рубли по курсу Банка России</p>
+                        <p v-if="hasForeignAccounts" class="summary-figure__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
                     </div>
                     <div class="summary-figure">
                         <p class="summary-figure__label">Доходы за месяц</p>
@@ -181,14 +180,14 @@ function retryLoading(): void {
                     <div class="summary-figure">
                         <p class="summary-figure__label">Расходы за месяц</p>
                         <p class="summary-figure__value money">{{ expenseText }}</p>
-                        <p v-if="exchangeDifference" class="summary-figure__hint">
-                            {{ exchangeDifference.label }} <span class="money">{{ exchangeDifference.amountText }}</span>,
-                            {{ exchangeDifferenceTail }}
-                        </p>
                     </div>
                 </section>
 
                 <p class="summary-figures-block__note">Доходы и расходы за месяц не включают переводы между своими счетами</p>
+                <p v-if="exchangeDifference" class="summary-figures-block__note">
+                    Курсовая разница за месяц: {{ exchangeDifference.label }} <span class="money">{{ exchangeDifference.amountText }}</span>,
+                    в доходы и расходы не входит
+                </p>
             </div>
 
             <section class="summary-panel" aria-labelledby="summary-expenses-title">

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, UTC
 from decimal import Decimal
 from unittest import mock
@@ -23,10 +24,25 @@ pytestmark = pytest.mark.django_db
 
 THURSDAY = date(2026, 12, 3)
 MONDAY = date(2026, 12, 7)
+TUESDAY = date(2026, 12, 8)
 # 16:00 в Москве: банк уже установил курсы на субботу. Самое позднее «сегодня» среди поясов уже суббота
 FRIDAY_AFTERNOON = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
 # 15:00 в Москве: воскресенье наступило везде, а самое позднее «сегодня» уже понедельник
 SUNDAY_AFTERNOON = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+# 17:00 понедельника в Москве: банк уже установил курсы на вторник
+MONDAY_AFTERNOON = datetime(2026, 12, 7, 14, 0, tzinfo=UTC)
+
+
+def answer_with_tuesday_rates(on_date: date) -> DailyRates:
+    # Так банк отвечает в понедельник днём: на понедельник действуют субботние курсы, а на вторник уже установлены свои
+    saturday_rates = read_daily_fixture(SATURDAY_RESPONSE)
+
+    if on_date < TUESDAY:
+        return saturday_rates
+
+    tuesday_rates = [replace(rate, date=TUESDAY) for rate in saturday_rates.rates]
+
+    return DailyRates(date=TUESDAY, rates=tuesday_rates, currency_ids=saturday_rates.currency_ids)
 
 
 def answer_before_saturday_rates(on_date: date) -> DailyRates:
@@ -71,11 +87,11 @@ def test_empty_database_starts_from_the_earliest_today() -> None:
     with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
         saved_count = services.load_missing_rates(now=SUNDAY_AFTERNOON)
 
-    # Воскресенье в Москве уже наступило, и своих курсов у него не будет. Понедельник ещё впереди, он проверится снова
+    # Воскресенье в Москве ещё идёт, поэтому без своих курсов оно остаётся открытым, а понедельник тем более
     assert fetch.call_args_list == [mock.call(SUNDAY), mock.call(MONDAY)]
     assert saved_count == 54
     assert count_rates(SATURDAY) == 54
-    assert read_checked_dates() == [SUNDAY]
+    assert read_checked_dates() == []
 
 
 def test_missing_days_are_loaded_up_to_the_latest_today() -> None:
@@ -88,7 +104,7 @@ def test_missing_days_are_loaded_up_to_the_latest_today() -> None:
     assert saved_count == 54 + 54
     assert count_rates(FRIDAY) == 54
     assert count_rates(SATURDAY) == 54
-    assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+    assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY]
 
 
 def test_rates_for_tomorrow_are_loaded_once_the_bank_sets_them() -> None:
@@ -116,6 +132,52 @@ def test_day_without_its_rates_is_asked_again_later() -> None:
     assert fetch.call_args_list == [mock.call(SATURDAY)]
     assert count_rates(SATURDAY) == 54
     assert read_checked_dates() == [THURSDAY, FRIDAY, SATURDAY]
+
+
+@pytest.mark.parametrize(
+    ("now", "expected_checked_dates"),
+    [
+        (datetime(2026, 12, 6, 20, 59, tzinfo=UTC), [SATURDAY]),
+        (datetime(2026, 12, 6, 21, 0, tzinfo=UTC), [SATURDAY, SUNDAY]),
+    ],
+    ids=["sunday-in-moscow", "monday-in-moscow"],
+)
+def test_day_without_its_rates_closes_when_it_ends_in_moscow(now: datetime, expected_checked_dates: list[date]) -> None:
+    mark_checked(SATURDAY)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank):
+        services.load_missing_rates(now=now)
+
+    assert read_checked_dates() == expected_checked_dates
+
+
+def test_rates_for_tomorrow_are_saved_while_today_is_open() -> None:
+    # Понедельник без своих курсов закроется только в полночь, а курс на вторник нужен правилам уже после неё
+    mark_checked(SUNDAY)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_with_tuesday_rates) as fetch:
+        services.load_missing_rates(now=MONDAY_AFTERNOON)
+
+    assert fetch.call_args_list == [mock.call(MONDAY), mock.call(TUESDAY)]
+    assert count_rates(TUESDAY) == 54
+    assert read_checked_dates() == [SUNDAY]
+
+
+@pytest.mark.parametrize(
+    ("now", "expected_requests"),
+    [
+        (datetime(2026, 12, 4, 9, 59, tzinfo=UTC), [FRIDAY]),
+        (datetime(2026, 12, 4, 10, 0, tzinfo=UTC), [FRIDAY, SATURDAY]),
+    ],
+    ids=["before-saturday-starts-anywhere", "saturday-in-utc-plus-14"],
+)
+def test_loading_reaches_the_latest_today(now: datetime, expected_requests: list[date]) -> None:
+    mark_checked(THURSDAY)
+
+    with mock.patch.object(services.cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank) as fetch:
+        services.load_missing_rates(now=now)
+
+    assert fetch.call_args_list == [mock.call(request_date) for request_date in expected_requests]
 
 
 def test_nothing_is_requested_when_every_day_is_checked() -> None:

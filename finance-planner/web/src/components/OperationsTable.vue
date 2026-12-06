@@ -72,9 +72,9 @@ function readRubAmountText(operation: Operation): string {
     return formatOperationAmount(operation.kind, operation.amountRub, RUBLE_CURRENCY);
 }
 
-// Курс зафиксирован в самой операции: строка показывает, по какому курсу и на какую дату посчитаны рубли.
-// На широком экране она в подсказке и для диктора, в узкой вёрстке видна под счётом
-function describeFixedRate(operation: Operation): string {
+// Курс зафиксирован в самой операции: строка под рублёвой суммой показывает, по какому курсу посчитаны рубли.
+// Она видна на любой ширине, а не только в подсказке: с клавиатуры и на планшете подсказку не открыть
+function describeRateValue(operation: Operation): string {
     const rate = operation.exchangeRate;
 
     if (rate === null) {
@@ -85,7 +85,7 @@ function describeFixedRate(operation: Operation): string {
     const nominalText = groupThousands(String(rate.nominal));
     const rubleSign = describeCurrency(RUBLE_CURRENCY);
 
-    return `Курс Банка России на ${rate.date}: ${rate.value}${NON_BREAKING_SPACE}${rubleSign} за ${nominalText}${NON_BREAKING_SPACE}${currencyCode}`;
+    return `${rate.value}${NON_BREAKING_SPACE}${rubleSign} за ${nominalText}${NON_BREAKING_SPACE}${currencyCode}`;
 }
 
 function readAmountClass(operation: Operation): string {
@@ -199,7 +199,6 @@ function requestTransferRemoval(operation: Operation): void {
                         {{ data.date }}<span v-if="isRuleOperation(data)" aria-hidden="true">, по правилу</span>
                     </span>
                     <span class="operations-table__details">{{ readAccountName(data) }}</span>
-                    <span v-if="data.exchangeRate" class="operations-table__details" aria-hidden="true">{{ describeFixedRate(data) }}</span>
                     <span v-if="data.note" class="operations-table__details operations-table__note-line" :title="data.note">{{ data.note }}</span>
                 </div>
             </template>
@@ -218,8 +217,11 @@ function requestTransferRemoval(operation: Operation): void {
         <Column header="Сумма" header-class="operations-table__amount-header" body-class="operations-table__amount-cell">
             <template #body="{ data }">
                 <span :class="readAmountClass(data)">{{ readAmountText(data) }}</span>
-                <span v-if="data.exchangeRate" class="operations-table__rub money" :title="describeFixedRate(data)">
-                    ≈ {{ readRubAmountText(data) }}<span class="visually-hidden">, {{ describeFixedRate(data) }}</span>
+                <span v-if="data.exchangeRate" class="operations-table__rub">
+                    <span class="operations-table__rub-amount money">≈ {{ readRubAmountText(data) }}</span>
+                    <span class="operations-table__rate">
+                        по курсу {{ describeRateValue(data) }} на <span class="operations-table__nowrap">{{ data.exchangeRate.date }}</span>
+                    </span>
                 </span>
             </template>
         </Column>
@@ -385,6 +387,21 @@ function requestTransferRemoval(operation: Operation): void {
     display: block;
     color: var(--color-text-secondary);
     font-size: 0.8125rem;
+}
+
+.operations-table__rub-amount {
+    white-space: nowrap;
+}
+
+.operations-table__rate {
+    display: block;
+    max-width: 14rem;
+    margin-left: auto;
+    font-size: 0.75rem;
+}
+
+/* Дата курса не разрывается по дефисам: в узкой колонке год иначе остался бы на одной строке, а месяц и день на другой */
+.operations-table__nowrap {
     white-space: nowrap;
 }
 

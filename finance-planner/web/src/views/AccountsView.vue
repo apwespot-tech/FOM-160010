@@ -14,7 +14,7 @@ import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { ApiError, describeError } from "../services/apiClient";
 import type { Account } from "../types/ledger";
-import { isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
+import { FOREIGN_BALANCE_NOTE, isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
 import { formatMoney } from "../utils/money";
 
 const SKELETON_CARD_COUNT = 3;
@@ -174,7 +174,7 @@ function confirmRemoval(account: Account): void {
                 <p class="total-card__label">Общий баланс</p>
                 <p class="total-card__amount money">{{ totalBalanceText }}</p>
                 <p v-if="archivedAccounts.length > 0" class="total-card__hint">С учётом счетов в архиве</p>
-                <p v-if="hasForeignAccounts" class="total-card__hint">Счета в валюте пересчитаны в рубли по последнему курсу Банка России</p>
+                <p v-if="hasForeignAccounts" class="total-card__hint">{{ FOREIGN_BALANCE_NOTE }}</p>
             </section>
 
             <section v-if="activeAccounts.length > 0" aria-labelledby="active-accounts-title">

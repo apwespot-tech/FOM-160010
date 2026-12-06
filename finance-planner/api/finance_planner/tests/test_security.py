@@ -8,10 +8,12 @@ import secrets
 import subprocess
 import sys
 
+from django.core.exceptions import ImproperlyConfigured
 from django.test import Client
 import pytest
 from pytest_django.fixtures import Settings
 
+from finance_planner.settings import PLACEHOLDER_SECRET, read_integer
 from finance_planner.testing import JsonSender
 from finance_planner.tests.test_contract import build_sample_body, ContractRoute, describe_route, PATH_PARAMETER_PATTERN, PROTECTED_ROUTES
 from ledger.models import Account, Category, Operation, RecurringRule, Transfer
@@ -192,15 +194,49 @@ def test_api_description_is_open_only_in_debug_mode(
     assert response.status_code == expected_status
 
 
-def test_production_settings_pass_the_deploy_check() -> None:
+def run_with_production_settings(arguments: list[str], extra_environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     # Настройки читаются при запуске, поэтому production проверяется отдельным процессом с DJANGO_DEBUG=false
     inherited_environment = {name: value for name, value in os.environ.items() if name not in PRODUCTION_DEFAULT_VARIABLES}
-    environment = inherited_environment | {"DJANGO_DEBUG": "false", "DJANGO_SECRET_KEY": secrets.token_urlsafe(50)}
-    command = [sys.executable, "manage.py", "check", "--deploy", "--fail-level", "WARNING"]
-    result = subprocess.run(command, cwd=API_ROOT, env=environment, capture_output=True, text=True, check=False)
+    # Секреты свои у каждого запуска: в config/.env разработки могут остаться заглушки из образца
+    production_environment = {
+        "DJANGO_DEBUG": "false",
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(50),
+        "POSTGRES_PASSWORD": secrets.token_urlsafe(16),
+    }
+
+    environment = inherited_environment | production_environment | extra_environment
+    command = [sys.executable, "manage.py", *arguments]
+
+    return subprocess.run(command, cwd=API_ROOT, env=environment, capture_output=True, text=True, check=False)
+
+
+def test_production_settings_pass_the_deploy_check() -> None:
+    result = run_with_production_settings(["check", "--deploy", "--fail-level", "WARNING"], {})
 
     assert result.returncode == 0, result.stderr
     assert "System check identified no issues" in result.stdout
+
+
+def test_production_refuses_placeholder_secrets() -> None:
+    result = run_with_production_settings(["check"], {"DJANGO_SECRET_KEY": PLACEHOLDER_SECRET})
+
+    assert result.returncode != 0
+    assert f"Замените {PLACEHOLDER_SECRET}" in result.stderr
+
+
+def test_production_shares_throttle_counters_between_workers() -> None:
+    # Воркеры Gunicorn делят одну квоту попыток только через общий кэш в базе
+    script = "from django.conf import settings; print(settings.CACHES[\"default\"][\"BACKEND\"])"
+    result = run_with_production_settings(["shell", "--command", script], {})
+
+    assert "django.core.cache.backends.db.DatabaseCache" in result.stdout, result.stderr
+
+
+def test_negative_hsts_period_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DJANGO_SECURE_HSTS_SECONDS", "-1")
+
+    with pytest.raises(ImproperlyConfigured):
+        read_integer("DJANGO_SECURE_HSTS_SECONDS", default=31536000, minimum=0)
 
 
 @pytest.mark.usefixtures("signed_in_user")

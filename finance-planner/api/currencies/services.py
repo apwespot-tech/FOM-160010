@@ -62,9 +62,10 @@ def find_first_unchecked_date(earliest_today: date) -> date:
 
 
 def is_day_settled(request_date: date, rates_date: date, moscow_today: date) -> bool:
-    # День закрыт, если пришли курсы именно на него или если он в Москве уже наступил. Во втором случае своих курсов у дня
-    # не будет: на выходной и праздник действуют последние установленные курсы, и спрашивать о нём снова не нужно
-    return rates_date == request_date or request_date <= moscow_today
+    # День закрыт, если пришли курсы именно на него или если он в Москве уже закончился. Во втором случае своих курсов у дня
+    # не будет: на выходной и праздник действуют последние установленные курсы. Пока день идёт, он остаётся открытым,
+    # и опоздавший или закэшированный ответ банка ещё успеет исправиться при следующей проверке
+    return rates_date == request_date or request_date < moscow_today
 
 
 def mark_day_checked(checked_date: date) -> None:
@@ -82,6 +83,7 @@ def load_missing_rates(should_stop: Callable[[], bool] | None = None, now: datet
     load_until = find_latest_today(current_time)
     request_date = find_first_unchecked_date(earliest_today)
     saved_count = 0
+    are_previous_days_settled = True
 
     while request_date <= load_until:
         # Остановка проверяется между днями: каждый день пишется своей транзакцией, и прерванная загрузка ничего не портит
@@ -90,13 +92,14 @@ def load_missing_rates(should_stop: Callable[[], bool] | None = None, now: datet
 
         daily_rates = cbr_client.fetch_daily_rates(request_date)
         saved_count += save_rates(daily_rates.rates)
+        are_previous_days_settled = are_previous_days_settled and is_day_settled(request_date, daily_rates.date, moscow_today)
 
-        # Курсы на день, который в Москве ещё не наступил, банк может установить позже. Такой день проверится снова
-        # при следующем прогоне, а у следующих за ним дней своих курсов тем более ещё нет
-        if not is_day_settled(request_date, daily_rates.date, moscow_today):
-            break
+        # Отметки идут подряд: после первого открытого дня следующие не отмечаются, иначе загрузка начала бы после них
+        # и к открытому дню не вернулась. Курсы следующих дней всё равно сохраняются: курс на завтра банк публикует,
+        # пока сегодняшний день без своих курсов ещё открыт
+        if are_previous_days_settled:
+            mark_day_checked(request_date)
 
-        mark_day_checked(request_date)
         request_date += ONE_DAY
 
     return saved_count

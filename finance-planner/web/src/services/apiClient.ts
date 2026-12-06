@@ -36,7 +36,7 @@ const REQUEST_ID_LABEL = "Номер ошибки";
 // Ответ на изменение мог потеряться уже после записи на сервере, и повтор вслепую создал бы вторую операцию или второй перевод.
 // Что проверить перед повтором, зависит от места: список на странице, список за окном формы или вход после регистрации
 export const LOST_RESPONSE_PAGE_HINT = "но изменение могло сохраниться. Прежде чем повторить, проверьте список";
-export const LOST_RESPONSE_DIALOG_HINT = "но изменение могло сохраниться. Закройте окно и проверьте список, прежде чем повторить";
+export const LOST_RESPONSE_DIALOG_HINT = "но изменение могло сохраниться. Нажмите «Отмена» и проверьте список, прежде чем повторить";
 export const LOST_RESPONSE_REGISTRATION_HINT = "но регистрация могла пройти. Попробуйте войти с этим логином";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
@@ -214,7 +214,7 @@ function describeTooManyRequests(response: Response): string | null {
     return `${TOO_MANY_REQUESTS_TEXT}. Повторите через ${describeWait(retryAfterSeconds)}`;
 }
 
-function toApiError(response: Response, body: unknown, isChangeRequest: boolean): ApiError {
+function toApiError(response: Response, body: unknown, canOutcomeBeUnknown: boolean): ApiError {
     const { status } = response;
     const requestId = response.headers.get(REQUEST_ID_HEADER_NAME);
     // Номер запроса ставит первый промежуточный слой Django. Ответ 5xx без номера пришёл от прокси: изменение могло дойти
@@ -222,7 +222,7 @@ function toApiError(response: Response, body: unknown, isChangeRequest: boolean)
     const isProxyFailure = status >= FIRST_SERVER_ERROR_STATUS && requestId === null;
 
     if (isProxyFailure) {
-        return buildFailure("unexpected_response", UNEXPECTED_TEXTS, isChangeRequest, status);
+        return buildFailure("unexpected_response", UNEXPECTED_TEXTS, canOutcomeBeUnknown, status);
     }
 
     if (!isApiErrorBody(body)) {
@@ -379,7 +379,7 @@ function isCsrfFailure(response: Response, responseBody: unknown): boolean {
 export async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const method = options.method ?? "GET";
     const url = buildUrl(path, options.query);
-    const isChangeRequest = isOutcomeUnknownFor(method, options);
+    const canOutcomeBeUnknown = isOutcomeUnknownFor(method, options);
     let { response, responseBody } = await performRequest(method, url, options);
 
     if (isCsrfFailure(response, responseBody)) {
@@ -393,13 +393,13 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
 
         // Ответ 2xx значит, что изменение записано, но тело не разобрано: данные перезапрашиваются, как при потерянном ответе
         if (isBodyMissing) {
-            throw buildFailure("unexpected_response", UNEXPECTED_TEXTS, isChangeRequest, response.status);
+            throw buildFailure("unexpected_response", UNEXPECTED_TEXTS, canOutcomeBeUnknown, response.status);
         }
 
         return responseBody as T;
     }
 
-    const error = toApiError(response, responseBody, isChangeRequest);
+    const error = toApiError(response, responseBody, canOutcomeBeUnknown);
     const shouldLeaveSession = error.code === "not_authenticated" && options.isSessionProbe !== true;
 
     if (shouldLeaveSession) {
