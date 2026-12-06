@@ -19,6 +19,8 @@ import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/
 import type { Account, Category, CategoryKind, Operation, OperationValues } from "../types/ledger";
 import { describeAccountChoice } from "../utils/accountOptions";
 import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
+import type { CategoryOption } from "../utils/categoryOptions";
 import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
@@ -26,6 +28,7 @@ import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS, isCategoryKind } from "../utils/ledgerLabels";
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface OperationForm {
     kind: CategoryKind;
@@ -138,10 +141,10 @@ const accountOptions = computed<SelectOption[]>(() => {
     return selectableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
-const categoryOptions = computed<SelectOption[]>(() => {
+const categoryOptions = computed<CategoryOption[]>(() => {
     const suitableCategories = props.categories.filter((category) => category.kind === form.kind);
 
-    return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
+    return suitableCategories.map(buildCategoryOption);
 });
 
 function isSelectableAccount(account: Account, currentAccountId: number | null, currentCurrency: string | null): boolean {
@@ -388,6 +391,7 @@ async function save(): Promise<void> {
                     placeholder="Выберите категорию"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"

@@ -63,7 +63,7 @@ describe("listTimeZoneOptions", () => {
         const stJohns = options.find((option) => option.value === "America/St_Johns");
 
         expect(stJohns?.label).toBe(`America/St_Johns (UTC${MINUS_SIGN}3:30, летом UTC${MINUS_SIGN}2:30)`);
-        expect(stJohns?.searchText).toBe("America/St_Johns (UTC-3:30, летом UTC-2:30)");
+        expect(stJohns?.searchText).toContain("America/St_Johns (UTC-3:30, летом UTC-2:30)");
     });
 
     it("keeps the current zone of the user even without an offset", () => {

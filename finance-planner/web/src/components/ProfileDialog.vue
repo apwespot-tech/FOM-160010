@@ -14,14 +14,13 @@ import { useSessionStore } from "../stores/session";
 import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
+import { SEARCH_FIELDS } from "../utils/search";
 import { listTimeZoneOptions } from "../utils/timeZones";
 
 const FORM_ID = "profile-form";
 const TIME_ZONE_INPUT_ID = "profile-time-zone";
 const TIME_ZONE_LABEL_ID = buildLabelId(TIME_ZONE_INPUT_ID);
 const TIME_ZONE_HINT = "По нему считается сегодняшний день: дата новой операции и проверка дат в будущем";
-// Поиск идёт и по подписи со смещением, и по её варианту с дефисом вместо минуса
-const TIME_ZONE_FILTER_FIELDS = ["label", "searchText"];
 
 const isVisible = defineModel<boolean>("visible", { required: true });
 
@@ -117,7 +116,7 @@ async function save(): Promise<void> {
                     :options="timeZones"
                     option-label="label"
                     option-value="value"
-                    :filter-fields="TIME_ZONE_FILTER_FIELDS"
+                    :filter-fields="SEARCH_FIELDS"
                     :invalid="Boolean(fieldErrors.time_zone)"
                     filter
                     filter-placeholder="Поиск пояса"

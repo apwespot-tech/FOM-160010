@@ -23,6 +23,7 @@ import { buildLabelId } from "../utils/formIds";
 import { collectAccountChanges } from "../utils/ledgerChanges";
 import { ACCOUNT_KIND_LABELS, ACCOUNT_KIND_OPTIONS } from "../utils/ledgerLabels";
 import { describeCurrency, MINUS_SIGN, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { SEARCH_FIELDS } from "../utils/search";
 
 const NAME_MAX_LENGTH = 100;
 const DEFAULT_KIND: AccountKind = "card";
@@ -304,6 +305,7 @@ async function save(): Promise<void> {
                     :invalid="Boolean(fieldErrors.currency)"
                     :loading="isCurrencyListLoadingVisible"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск валюты"
                     fluid
                 />

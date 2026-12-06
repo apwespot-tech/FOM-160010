@@ -1,4 +1,5 @@
 import { MINUS_SIGN } from "./money";
+import { buildSearchText } from "./search";
 
 interface IntlWithTimeZoneList {
     supportedValuesOf?: (key: "timeZone") => string[];
@@ -7,7 +8,7 @@ interface IntlWithTimeZoneList {
 export interface TimeZoneOption {
     value: string;
     label: string;
-    // Тот же текст со знаком дефиса вместо минуса: поиск по «-3» находит пояс с подписью «UTC−3»
+    // Подпись и её вариант с дефисом вместо минуса: поиск по «-3» находит пояс с подписью «UTC−3»
     searchText: string;
 }
 
@@ -102,7 +103,7 @@ function buildTimeZoneOption(timeZone: string, year: number): TimeZoneOption {
     const hasOffsetInLabel = offsets !== null && timeZone !== PLAIN_UTC;
     const label = hasOffsetInLabel ? `${timeZone} (${offsets})` : timeZone;
 
-    return { value: timeZone, label, searchText: label.replaceAll(MINUS_SIGN, HYPHEN_MINUS) };
+    return { value: timeZone, label, searchText: buildSearchText(label) };
 }
 
 // Список браузера и база поясов сервера расходятся в отдельных именах (Europe/Kiev и Europe/Kyiv),

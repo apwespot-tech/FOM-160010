@@ -1,5 +1,6 @@
 import type { CurrencyOption, ExchangeRate } from "../types/currencies";
 import { describeCurrency, formatMoney, isZeroAmount } from "./money";
+import { buildSearchText } from "./search";
 
 export const RUBLE_CURRENCY = "RUB";
 // Одна формулировка на странице счетов и на сводке: остаток в валюте пересчитан по последнему курсу с датой не позже сегодня
@@ -36,7 +37,9 @@ export function describeCurrencyWithCode(currencyCode: string): string {
 }
 
 function buildCurrencyOption(currencyCode: string): CurrencyOption {
-    return { value: currencyCode, label: describeCurrencyWithCode(currencyCode) };
+    const label = describeCurrencyWithCode(currencyCode);
+
+    return { value: currencyCode, label, searchText: buildSearchText(label) };
 }
 
 // Рубль первым, остальные валюты по названию: в форме счёта ищут валюту по названию, а не по коду

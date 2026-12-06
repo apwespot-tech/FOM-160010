@@ -15,10 +15,12 @@ import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/
 import type { Category } from "../types/ledger";
 import type { Budget } from "../types/planning";
 import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { formatMonthNameInText } from "../utils/months";
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface BudgetForm {
     categoryId: number | null;
@@ -82,7 +84,7 @@ const limitDescription = computed(() => describeInput(LIMIT_INPUT_ID, "limit_amo
 const categoryOptions = computed(() => {
     const freeCategories = props.categories.filter((category) => category.kind === "expense" && !props.takenCategoryIds.has(category.id));
 
-    return freeCategories.map((category) => ({ value: category.id, label: category.name }));
+    return freeCategories.map(buildCategoryOption);
 });
 
 const fact = computed(() => {
@@ -231,6 +233,7 @@ async function save(): Promise<void> {
                     empty-message="У всех категорий расходов уже есть бюджет на этот месяц"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"

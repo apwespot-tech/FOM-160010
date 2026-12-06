@@ -19,4 +19,5 @@ export interface ExchangeRate {
 export interface CurrencyOption {
     value: string;
     label: string;
+    searchText: string;
 }

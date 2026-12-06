@@ -18,6 +18,8 @@ import type { Account, Category, CategoryKind } from "../types/ledger";
 import type { RecurringRule, RecurringRuleValues, RuleFrequency } from "../types/recurring";
 import { describeAccountChoice } from "../utils/accountOptions";
 import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
+import type { CategoryOption } from "../utils/categoryOptions";
 import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
@@ -27,6 +29,7 @@ import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS } from "../utils/ledgerLabe
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 import { collectRuleChanges, describeSchedule, listDayOptions, RULE_FREQUENCY_OPTIONS } from "../utils/ruleLabels";
 import { isTodayFirstPlanDate, readIsoWeekDay } from "../utils/ruleSchedule";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface RuleForm {
     name: string;
@@ -194,10 +197,10 @@ const accountOptions = computed<SelectOption[]>(() => {
     return suitableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
-const categoryOptions = computed<SelectOption[]>(() => {
+const categoryOptions = computed<CategoryOption[]>(() => {
     const suitableCategories = props.categories.filter((category) => category.kind === form.kind);
 
-    return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
+    return suitableCategories.map(buildCategoryOption);
 });
 
 // При правке начало берётся из правила: оно не меняется и в форме не показано
@@ -513,6 +516,7 @@ async function save(): Promise<void> {
                     placeholder="Выберите категорию"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"
