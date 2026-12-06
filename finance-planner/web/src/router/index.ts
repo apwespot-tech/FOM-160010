@@ -3,6 +3,7 @@ import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 
 import { useSessionStore } from "../stores/session";
 import { readReturnPath } from "../utils/returnPath";
+import { trackNavigation } from "./navigationProgress";
 
 const APPLICATION_TITLE = "Финансовый планер";
 
@@ -78,6 +79,10 @@ export const router = createRouter({
         },
     ],
 });
+
+// Отслеживание подключается раньше проверки доступа: охранники идут по порядку, и иначе в переход не попало бы время
+// самой проверки сессии
+export const navigationProgress = trackNavigation(router);
 
 type GuardedRoute = Pick<RouteLocationNormalized, "fullPath" | "meta" | "query">;
 

@@ -4,8 +4,10 @@ import Button from "primevue/button";
 import { computed, defineAsyncComponent, ref, useTemplateRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import LoadingStatus from "./LoadingStatus.vue";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
+import { navigationProgress } from "../router";
 import { useSessionStore } from "../stores/session";
 
 interface NavigationLink {
@@ -41,6 +43,7 @@ const hasOpenedProfile = ref(false);
 const menuButton = useTemplateRef<HTMLButtonElement>("menuButton");
 
 const isLoggingOutVisible = useDelayedFlag(isLoggingOut);
+const isNavigationIndicatorVisible = useDelayedFlag(navigationProgress.isPending, STEADY_INDICATOR_OPTIONS);
 const username = computed(() => session.currentUser?.username ?? "");
 const menuClasses = computed(() => ({ "app-header__menu--open": isMenuOpen.value }));
 
@@ -152,13 +155,63 @@ watch(
 
             <RouterLink v-else class="app-header__login-link" :to="LOGIN_ROUTE">Войти</RouterLink>
         </div>
+
+        <div v-if="isNavigationIndicatorVisible" class="app-header__progress" aria-hidden="true" />
+        <LoadingStatus :is-active="isNavigationIndicatorVisible" text="Загрузка страницы…" />
     </header>
 </template>
 
 <style scoped>
 .app-header {
+    position: relative;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-surface);
+}
+
+/* Полоса перехода лежит поверх нижней границы шапки и не сдвигает страницу. Бегущий отрезок не обещает долю загрузки,
+   он только показывает, что переход идёт */
+.app-header__progress {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 0.1875rem;
+    overflow: hidden;
+}
+
+.app-header__progress::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    background: var(--color-accent);
+    animation: app-header-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes app-header-progress {
+    from {
+        transform: translateX(-100%);
+    }
+
+    to {
+        transform: translateX(250%);
+    }
+}
+
+/* Бегущий отрезок при уменьшенном движении замер бы за краем: полоса становится сплошной и медленно меняет яркость */
+@keyframes app-header-progress-pulse {
+    50% {
+        opacity: 0.45;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-header__progress::before {
+        width: 100%;
+        animation: app-header-progress-pulse 2s ease-in-out infinite !important;
+    }
 }
 
 .app-header__bar {

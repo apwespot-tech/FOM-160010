@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import Button from "primevue/button";
 import ConfirmDialog from "primevue/confirmdialog";
 import ProgressSpinner from "primevue/progressspinner";
 import Toast from "primevue/toast";
@@ -8,7 +7,9 @@ import { RouterView, useRoute, useRouter } from "vue-router";
 
 import AppHeader from "./components/AppHeader.vue";
 import LoadingStatus from "./components/LoadingStatus.vue";
+import PageLoadFailure from "./components/PageLoadFailure.vue";
 import { useDelayedFlag } from "./composables/useDelayedFlag";
+import { navigationProgress } from "./router";
 
 // До 40rem, как и вся вёрстка, уведомление занимает ширину окна: фиксированные 25rem PrimeVue уходили бы за левый край
 const TOAST_BREAKPOINTS = { "40rem": { width: "calc(100vw - 2rem)", right: "1rem", left: "1rem" } };
@@ -21,6 +22,7 @@ const hasStartFailed = ref(false);
 const isStarting = computed(() => !isRouterReady.value && !hasStartFailed.value);
 const isStartIndicatorVisible = useDelayedFlag(isStarting);
 const hasHeader = computed(() => route.meta.isGuestOnly !== true);
+const { hasFailed: hasNavigationFailed } = navigationProgress;
 
 router
     .isReady()
@@ -30,10 +32,6 @@ router
     .catch(() => {
         hasStartFailed.value = true;
     });
-
-function reloadPage(): void {
-    window.location.reload();
-}
 </script>
 
 <template>
@@ -43,16 +41,13 @@ function reloadPage(): void {
     <template v-if="isRouterReady">
         <AppHeader v-if="hasHeader" />
         <main class="app-content">
+            <PageLoadFailure v-if="hasNavigationFailed" class="app-content__notice" />
             <RouterView />
         </main>
     </template>
 
     <main v-else-if="hasStartFailed" class="app-content">
-        <div class="state-card" role="alert">
-            <p class="state-card__title">Страница не загрузилась</p>
-            <p class="state-card__text">Проверьте подключение и обновите страницу</p>
-            <Button label="Обновить страницу" @click="reloadPage" />
-        </div>
+        <PageLoadFailure />
     </main>
 
     <main v-else class="app-content app-content--starting" aria-label="Загрузка">
@@ -67,6 +62,10 @@ function reloadPage(): void {
     max-width: 72rem;
     margin: 0 auto;
     padding: 2rem 1.5rem 3rem;
+}
+
+.app-content__notice {
+    margin-bottom: 1.5rem;
 }
 
 .app-content--starting {

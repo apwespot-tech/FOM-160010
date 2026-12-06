@@ -12,7 +12,7 @@ export interface DelayedFlagOptions {
     minimumVisibleMs?: number;
 }
 
-// Заглушки страниц и затемнение таблицы не мигают и после появления
+// Заглушки страниц, затемнение таблицы и полоса перехода между разделами не мигают и после появления
 export const STEADY_INDICATOR_OPTIONS: DelayedFlagOptions = { minimumVisibleMs: LOADING_INDICATOR_MIN_VISIBLE_MS };
 
 export function useDelayedFlag(source: Ref<boolean>, options: DelayedFlagOptions = {}): Ref<boolean> {
