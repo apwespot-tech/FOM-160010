@@ -3,6 +3,7 @@ from django.http import HttpRequest
 from django.views.decorators.csrf import ensure_csrf_cookie
 from ninja import Router, Status
 from ninja.decorators import decorate_view
+from ninja.throttling import SimpleRateThrottle
 from ninja.utils import check_csrf
 
 from users import services
@@ -11,9 +12,23 @@ from users.schemas import LoginInput, ProfileUpdateInput, RegisterInput, UserOut
 
 router = Router(tags=["Пользователь и вход"])
 
+# Десять попыток входа в минуту с одного адреса хватает человеку, который ошибся паролем, но не перебору паролей
+LOGIN_RATE = "10/m"
+
 
 class CsrfTokenError(Exception):
     pass
+
+
+class LoginRateThrottle(SimpleRateThrottle):
+    # Встроенные ограничители Ninja тут не годятся: проверка CSRF стоит на месте auth, и вход Ninja считает авторизованным.
+    # AnonRateThrottle такой запрос пропускает, а AuthRateThrottle дал бы всем клиентам одну общую квоту. Ключ здесь адрес клиента
+    scope = "login"
+
+    def get_cache_key(self, request: HttpRequest) -> str:
+        client_address = self.get_ident(request)
+
+        return self.cache_format % {"scope": self.scope, "ident": client_address}
 
 
 def require_csrf_token(request: HttpRequest) -> bool:
@@ -39,7 +54,7 @@ def register(request: HttpRequest, payload: RegisterInput) -> Status[User]:
     return Status(201, user)
 
 
-@router.post("/login", auth=require_csrf_token, response={200: UserOut}, summary="Войти")
+@router.post("/login", auth=require_csrf_token, throttle=[LoginRateThrottle(LOGIN_RATE)], response={200: UserOut}, summary="Войти")
 def log_in(request: HttpRequest, payload: LoginInput) -> User:
     user = services.check_credentials(payload.username, payload.password)
     login(request, user)

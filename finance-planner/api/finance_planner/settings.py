@@ -33,6 +33,18 @@ def read_flag(name: str, default: bool) -> bool:
     return value in TRUE_VALUES
 
 
+def read_integer(name: str, default: int) -> int:
+    value = os.environ.get(name, "").strip()
+
+    if not value:
+        return default
+
+    try:
+        return int(value)
+    except ValueError as error:
+        raise ImproperlyConfigured(f"Переменная окружения {name} должна быть целым числом") from error
+
+
 def read_list(name: str, default: str) -> list[str]:
     raw_value = read_optional_variable(name, default)
     items = [item.strip() for item in raw_value.split(",")]
@@ -66,6 +78,33 @@ INSTALLED_APPS = [
 
 AUTH_USER_MODEL = "users.User"
 SESSION_ENGINE = "finance_planner.sessions"
+
+# Кука сессии недоступна скриптам и не уходит с запросами POST с чужих сайтов. Кука токена CSRF читается интерфейсом,
+# поэтому HttpOnly у неё нет, а защищает её та же политика SameSite
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+
+# Перед Django всегда один прокси: Vite в окружении разработки и Caddy в production. Ограничитель попыток входа берёт адрес
+# клиента из последнего значения X-Forwarded-For, которое добавил этот прокси, а подставленные клиентом значения пропускает
+NINJA_NUM_PROXIES = 1
+
+# Вне режима отладки куки уходят только по HTTPS, а браузер запоминает, что сайт открывается только по HTTPS.
+# Адрес http://localhost браузеры считают безопасным, поэтому вход работает и в локальном production-профиле
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = read_integer("DJANGO_SECURE_HSTS_SECONDS", default=31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_SSL_REDIRECT = read_flag("DJANGO_SECURE_SSL_REDIRECT", default=True)
+    # HTTPS принимает обратный прокси и сообщает об этом заголовком. Проверка здоровья контейнера идёт по HTTP внутри сети
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+
+# Предзагрузка HSTS требует заявки на свой домен в список браузеров, а у учебного проекта домена нет
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
 
 MIDDLEWARE = [
     # Номер запроса выдаётся раньше всех: его получают и ответы, которые остальные промежуточные слои отдают сами

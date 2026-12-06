@@ -12,6 +12,8 @@ export default defineConfig({
         proxy: {
             "/api": {
                 target: proxyTarget,
+                // Адрес браузера уходит в API заголовком X-Forwarded-For: по нему ограничитель попыток входа отличает клиентов
+                xfwd: true,
             },
         },
     },

@@ -1,10 +1,13 @@
+from collections.abc import Callable
+from functools import wraps
 import platform
 import time
 
 import django
+from django.conf import settings
 from django.db import connection
 from django.db.utils import DatabaseError
-from django.http import HttpRequest
+from django.http import Http404, HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema, Status
 from ninja.security import django_auth
 
@@ -29,7 +32,20 @@ class ServiceHealth(Schema):
     database: DatabaseHealth
 
 
-api = NinjaAPI(title="API финансового планера", version="0.1.0", auth=django_auth)
+def require_debug_mode(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    # Описание /api/openapi.json и страница /api/docs открыты только в окружении разработки: перечень всех маршрутов
+    # с примерами облегчил бы боту обход API. Режим проверяется при каждом запросе, а не при запуске
+    @wraps(view)
+    def guarded_view(request: HttpRequest, *args: object, **kwargs: object) -> HttpResponse:
+        if not settings.DEBUG:
+            raise Http404
+
+        return view(request, *args, **kwargs)
+
+    return guarded_view
+
+
+api = NinjaAPI(title="API финансового планера", version="0.1.0", auth=django_auth, docs_decorator=require_debug_mode)
 register_error_handlers(api)
 api.add_router("/auth", users_router)
 api.add_router("/accounts", accounts_router)
