@@ -3,6 +3,7 @@
 .DS_Store
 .claude/
 .env
+.env.*
 .hypothesis/
 .idea/
 .pytest_cache/
@@ -13,3 +14,6 @@ CLAUDE.md
 __pycache__/
 dist/
 node_modules/
+staticfiles/
+!.env.example
+!.env.production.example

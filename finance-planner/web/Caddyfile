@@ -1,0 +1,27 @@
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle /admin/* {
+		reverse_proxy api:8000
+	}
+
+	# Стили и скрипты админки собирает collectstatic в общий том, и Caddy отдаёт их сам, без Django
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	# Маршруты интерфейса живут в браузере: неизвестный путь получает index.html, а страницу выбирает Vue Router.
+	# Имена файлов в /assets/ меняются с каждой сборкой, поэтому браузер может хранить их год
+	handle {
+		root * /srv/web
+		@hashed_assets path /assets/*
+		header @hashed_assets Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}

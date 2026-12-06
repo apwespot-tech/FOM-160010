@@ -166,6 +166,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+# Сюда collectstatic собирает стили и скрипты админки для production-профиля, а отдаёт их Caddy из общего тома
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
