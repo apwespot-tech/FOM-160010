@@ -41,16 +41,16 @@ import SkeletonText from "./SkeletonText.vue";
 
 .account-card-skeleton__header {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
 }
 
 .account-card-skeleton__name {
     font-size: 1.0625rem;
 }
 
-/* Метка типа счёта: строка кеглем 0.8125rem и поля по 0.1875rem сверху и снизу */
+/* Метка типа счёта под названием: строка кеглем 0.8125rem и поля по 0.1875rem сверху и снизу */
 .account-card-skeleton__kind {
     display: flex;
     flex-shrink: 0;

@@ -91,17 +91,17 @@ function requestRemoval(): void {
     border-style: dashed;
 }
 
-/* Длинное название не сжимается до пары букв рядом с типом счёта: тип переходит на следующую строку */
+/* Тип счёта всегда под названием: в ряду карточек метки стоят на одном месте при любой длине названия, а длинное
+   название не сжимается рядом с меткой до пары букв */
 .account-card__header {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
 }
 
 .account-card__name {
-    flex: 1 1 auto;
+    max-width: 100%;
     min-width: 0;
     overflow: hidden;
     font-size: 1.0625rem;
