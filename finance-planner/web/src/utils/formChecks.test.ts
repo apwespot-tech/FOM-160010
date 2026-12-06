@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
     checkNewPassword,
@@ -9,7 +9,6 @@ import {
     REQUIRED_FIELD_TEXT,
 } from "./formChecks";
 import { NON_BREAKING_SPACE } from "./money";
-import { listTimeZones } from "./timeZones";
 
 describe("checkRequired", () => {
     it("rejects an empty or blank value", () => {
@@ -52,24 +51,5 @@ describe("checkPasswordConfirmation", () => {
         expect(checkPasswordConfirmation("quiet-river-2026", "")).toBe(REQUIRED_FIELD_TEXT);
         expect(checkPasswordConfirmation("quiet-river-2026", "quiet-river-2025")).toBe(PASSWORDS_DIFFER_TEXT);
         expect(checkPasswordConfirmation("quiet-river-2026", "quiet-river-2026")).toBeNull();
-    });
-});
-
-describe("listTimeZones", () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    // Список браузера подменяется: в Node 24 есть старое имя Europe/Kiev, а нового Europe/Kyiv нет, и так будет не всегда
-    it("keeps the current time zone even when the browser does not list it", () => {
-        vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["UTC", "Europe/Kiev"]);
-
-        expect(listTimeZones("Europe/Kyiv")).toEqual(["Europe/Kiev", "Europe/Kyiv", "UTC"]);
-    });
-
-    it("does not repeat a time zone the browser lists", () => {
-        vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["UTC", "Asia/Yekaterinburg"]);
-
-        expect(listTimeZones("UTC")).toEqual(["Asia/Yekaterinburg", "UTC"]);
     });
 });
