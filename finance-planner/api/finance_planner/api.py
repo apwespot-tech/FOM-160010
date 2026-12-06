@@ -8,6 +8,7 @@ from django.http import HttpRequest
 from ninja import NinjaAPI, Schema, Status
 from ninja.security import django_auth
 
+from currencies.api import exchange_rates_router
 from finance_planner.errors import register_error_handlers
 from ledger.api import accounts_router, categories_router, operations_router, transfers_router
 from planning.api import budgets_router, goals_router, summary_router
@@ -39,6 +40,7 @@ api.add_router("/budgets", budgets_router)
 api.add_router("/goals", goals_router)
 api.add_router("/summary", summary_router)
 api.add_router("/recurring-rules", rules_router)
+api.add_router("/exchange-rates", exchange_rates_router)
 
 
 def measure_database() -> DatabaseHealth:

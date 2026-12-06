@@ -18,24 +18,16 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from ledger.models import ACCOUNT_NAME_MAX_LENGTH, CATEGORY_NAME_MAX_LENGTH, DEFAULT_CURRENCY, NOTE_MAX_LENGTH
-from users.schemas import StrictInput
+from users.schemas import CurrencyCode, PlannerDate, StrictInput
 
 # Пробелы, плюс, запятая и экспонента не допускаются: [0-9] вместо \d, потому что \d в Python принимает и цифры других алфавитов
 POSITIVE_AMOUNT_PATTERN = re.compile(r"[0-9]{1,12}(\.[0-9]{1,2})?")
 SIGNED_AMOUNT_PATTERN = re.compile(r"-?[0-9]{1,12}(\.[0-9]{1,2})?")
-DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
 CENT = Decimal("0.01")
 NULL_CHARACTER = "\x00"
 
 AMOUNT_FORMAT_MESSAGE = "Сумма записывается строкой вида 1250.50"
 SIGNED_AMOUNT_FORMAT_MESSAGE = "Сумма записывается строкой вида 1250.50 или -1250.50"
-DATE_FORMAT_MESSAGE = "Дата записывается строкой вида 2026-11-18"
-MIN_YEAR = 1900
-MAX_YEAR = 2999
-YEAR_LENGTH = 4
-YEAR_RANGE_MESSAGE = f"Год должен быть от {MIN_YEAR} до {MAX_YEAR}"
-CURRENCY_FORMAT_MESSAGE = "Код валюты записывается тремя заглавными латинскими буквами"
 TEXT_CHARACTER_MESSAGE = "Текст содержит недопустимый знак"
 PERIOD_ORDER_MESSAGE = "Начало периода позже конца"
 
@@ -51,30 +43,6 @@ def check_positive_amount_format(value: object) -> object:
 def check_signed_amount_format(value: object) -> object:
     if not isinstance(value, str) or SIGNED_AMOUNT_PATTERN.fullmatch(value) is None:
         raise PydanticCustomError("planner_format", SIGNED_AMOUNT_FORMAT_MESSAGE)
-
-    return value
-
-
-def check_year_range(year: int) -> None:
-    # Следующий месяц и следующая неделя после декабря 9999 года типом date не выражаются, и расчёт бюджета, сводки
-    # или правила упал бы ошибкой 500. Поэтому год ограничен разумными для учёта пределами
-    if not MIN_YEAR <= year <= MAX_YEAR:
-        raise PydanticCustomError("planner_format", YEAR_RANGE_MESSAGE)
-
-
-def check_date_format(value: object) -> object:
-    # Pydantic сам принял бы и число секунд, и дату со временем, поэтому вид строки проверяется заранее
-    if not isinstance(value, str) or DATE_PATTERN.fullmatch(value) is None:
-        raise PydanticCustomError("planner_format", DATE_FORMAT_MESSAGE)
-
-    check_year_range(int(value[:YEAR_LENGTH]))
-
-    return value
-
-
-def check_currency_code(value: str) -> str:
-    if CURRENCY_PATTERN.fullmatch(value) is None:
-        raise PydanticCustomError("planner_format", CURRENCY_FORMAT_MESSAGE)
 
     return value
 
@@ -106,8 +74,6 @@ SIGNED_AMOUNT_JSON_SCHEMA = {
 # Field(gt=0) стоит раньше BeforeValidator: тогда граница в ctx ошибки greater_than остаётся Decimal и приходит строкой "0", как в docs/api.md
 PositiveAmount = Annotated[Decimal, Field(gt=0), BeforeValidator(check_positive_amount_format), WithJsonSchema(POSITIVE_AMOUNT_JSON_SCHEMA)]
 SignedAmount = Annotated[Decimal, BeforeValidator(check_signed_amount_format), WithJsonSchema(SIGNED_AMOUNT_JSON_SCHEMA)]
-PlannerDate = Annotated[date, BeforeValidator(check_date_format)]
-CurrencyCode = Annotated[str, AfterValidator(check_currency_code)]
 StrictId = Annotated[int, Field(strict=True)]
 StrictFlag = Annotated[bool, Field(strict=True)]
 MoneyOut = Annotated[Decimal, PlainSerializer(format_money, return_type=str)]

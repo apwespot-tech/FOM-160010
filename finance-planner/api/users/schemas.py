@@ -1,3 +1,5 @@
+from datetime import date
+import re
 from typing import Annotated
 
 from django.core.exceptions import ValidationError
@@ -12,6 +14,45 @@ USERNAME_MAX_LENGTH = 150
 USERNAME_CHARACTERS_MESSAGE = "Логин может состоять только из букв, цифр и знаков @ . + - _"
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
+
+# Дата и код валюты нужны схемам всех приложений, в том числе курсам валют, которые от учёта не зависят. Поэтому общие типы
+# лежат здесь, рядом со StrictInput: приложение пользователей само ни от кого не зависит
+DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
+DATE_FORMAT_MESSAGE = "Дата записывается строкой вида 2026-11-18"
+MIN_YEAR = 1900
+MAX_YEAR = 2999
+YEAR_LENGTH = 4
+YEAR_RANGE_MESSAGE = f"Год должен быть от {MIN_YEAR} до {MAX_YEAR}"
+CURRENCY_FORMAT_MESSAGE = "Код валюты записывается тремя заглавными латинскими буквами"
+
+
+def check_year_range(year: int) -> None:
+    # Следующий месяц и следующая неделя после декабря 9999 года типом date не выражаются, и расчёт бюджета, сводки
+    # или правила упал бы ошибкой 500. Поэтому год ограничен разумными для учёта пределами
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise PydanticCustomError("planner_format", YEAR_RANGE_MESSAGE)
+
+
+def check_date_format(value: object) -> object:
+    # Pydantic сам принял бы и число секунд, и дату со временем, поэтому вид строки проверяется заранее
+    if not isinstance(value, str) or DATE_PATTERN.fullmatch(value) is None:
+        raise PydanticCustomError("planner_format", DATE_FORMAT_MESSAGE)
+
+    check_year_range(int(value[:YEAR_LENGTH]))
+
+    return value
+
+
+def check_currency_code(value: str) -> str:
+    if CURRENCY_PATTERN.fullmatch(value) is None:
+        raise PydanticCustomError("planner_format", CURRENCY_FORMAT_MESSAGE)
+
+    return value
+
+
+PlannerDate = Annotated[date, BeforeValidator(check_date_format)]
+CurrencyCode = Annotated[str, AfterValidator(check_currency_code)]
 
 
 def check_username_characters(username: str) -> str:

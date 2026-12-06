@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     # Корневой пакет подключён как приложение ради команды run_scheduler: она вызывает сервисы нескольких приложений
     "finance_planner",
     "users",
+    "currencies",
     "ledger",
     "planning",
     "recurring",

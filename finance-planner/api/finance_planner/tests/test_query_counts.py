@@ -8,6 +8,7 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 import pytest
 
+from currencies.models import ExchangeRate
 from ledger.models import Category, RecurringRule
 from ledger.tests.factories import make_account, make_operation, make_transfer
 from planning.models import Budget, Goal
@@ -21,6 +22,7 @@ TOTAL_RECORD_COUNT = len(FIRST_BATCH) + len(SECOND_BATCH)
 NOVEMBER = date(2026, 11, 1)
 GOAL_DEADLINE = date(2027, 6, 1)
 RULE_START = date(2026, 12, 1)
+RATE_CURRENCIES = "AUD BYN CAD CHF CNY CZK DKK EUR GBP HKD INR JPY KZT NOK PLN SEK SGD TRY USD ZAR".split()
 
 RecordSeeder = Callable[[User, range], None]
 RowCounter = Callable[[dict[str, object]], int]
@@ -90,6 +92,11 @@ def seed_rules(user: User, numbers: range) -> None:
         )
 
 
+def seed_rates(user: User, numbers: range) -> None:
+    for number in numbers:
+        ExchangeRate.objects.create(currency=RATE_CURRENCIES[number], date=NOVEMBER, nominal=1, value=Decimal("10.0000"))
+
+
 def seed_summary(user: User, numbers: range) -> None:
     seed_budgets(user, numbers)
     seed_goals(user, numbers)
@@ -123,8 +130,9 @@ def count_queries(client: Client, path: str) -> int:
         ("/api/goals", seed_goals, count_items),
         ("/api/recurring-rules", seed_rules, count_items),
         ("/api/summary?date_from=2026-11-01&date_to=2026-11-30", seed_summary, count_summary_budgets),
+        ("/api/exchange-rates", seed_rates, count_items),
     ],
-    ids=["accounts", "operations", "transfers", "budgets", "goals", "rules", "summary"],
+    ids=["accounts", "operations", "transfers", "budgets", "goals", "rules", "summary", "exchange-rates"],
 )
 def test_list_query_count_does_not_grow_with_rows(
     csrf_client: Client,
