@@ -1,0 +1,22 @@
+# секреты
+.env
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+
+# Django
+media/
+staticfiles/
+*.sqlite3
+
+# редакторы и ОС
+.vscode/
+.idea/
+.DS_Store
