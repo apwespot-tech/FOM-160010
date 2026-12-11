@@ -28,7 +28,7 @@ Python, Node.js и PostgreSQL ставить не нужно: всё работ�
 bash
 git clone https://github.com/apwespot-tech/FOM-160010.git
 cd FOM-160010
-git checkout E.Muratova/main
+git checkout E.Muratova/work-branch
 
 3. Создать файл настроек
 
