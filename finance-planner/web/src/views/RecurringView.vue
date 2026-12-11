@@ -3,23 +3,26 @@ import Button from "primevue/button";
 import Column from "primevue/column";
 import DataTable from "primevue/datatable";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import ToggleSwitch from "primevue/toggleswitch";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
+import InfoNote from "../components/InfoNote.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import RuleDialog from "../components/RuleDialog.vue";
+import TableSkeleton from "../components/skeletons/TableSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { useRuleMutations, useRulesQuery } from "../composables/useRules";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { RecurringRule } from "../types/recurring";
+import type { TableSkeletonColumn } from "../types/skeletons";
 import { formatOperationAmount } from "../utils/ledgerLabels";
 import { describeSchedule } from "../utils/ruleLabels";
 
@@ -29,9 +32,21 @@ const MISSING_NAME = "нет данных";
 const CANCEL_BUTTON = { label: "Отмена", severity: "secondary", outlined: true };
 const STALE_DATA_TEXT = "Список не обновился, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
-const SCHEDULER_NOTE = "Правила проверяются раз в час, поэтому операция за новый день появляется обычно в течение часа после полуночи";
+// Планировщик проверяет правила раз в час, поэтому операция за новый день приходит не ровно в полночь
+const SCHEDULER_NOTE = "Операции по правилам появляются в течение часа после полуночи";
 const ADD_HINT_ID = "rules-add-hint";
 const PAGE_HEADING_REF = "pageHeading";
+// Правил у человека обычно несколько: зарплата, аренда, подписки
+const TABLE_SKELETON_ROW_COUNT = 3;
+// Колонки заглушки повторяют таблицу правил: на узком экране сумма, расписание и дата идут строками под названием
+const TABLE_SKELETON_COLUMNS: TableSkeletonColumn[] = [
+    { header: "Правило", lineWidths: ["7rem", "8rem"], narrowLineWidths: ["5rem", "8rem", "7rem"], narrowMainLineCount: 1 },
+    { header: "Расписание", lineWidths: ["8rem"], isWideOnly: true },
+    { header: "Сумма", lineWidths: ["6rem"], isNumeric: true, isWideOnly: true },
+    { header: "Следующая дата", lineWidths: ["5.5rem"], isWideOnly: true },
+    { header: "Включено", lineWidths: [], hasSwitch: true, isTitleHiddenOnNarrow: true },
+    { header: "", lineWidths: [], buttonCount: 2 },
+];
 
 const session = useSessionStore();
 const confirm = useConfirm();
@@ -61,7 +76,9 @@ const hasActiveAccounts = computed(() => accounts.value.some((account) => !accou
 const hasRules = computed(() => rules.value.length > 0);
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
 const hasData = computed(() => rulesData.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -232,16 +249,24 @@ function confirmRemoval(rule: RecurringRule): void {
 <template>
     <div class="rules-page">
         <header class="page-heading">
-            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Периодические операции</h1>
+            <h1 ref="pageHeading" class="page-heading__title" tabindex="-1">Регулярные операции</h1>
             <Button label="Добавить правило" :disabled="isLoading || !hasActiveAccounts" :aria-describedby="addHintId" @click="openCreateDialog" />
-            <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
-                Все счета в архиве. Чтобы добавить правило, верните счёт из архива на странице «Счета»
-            </p>
+            <InfoNote v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
+                Все счета в архиве. Чтобы добавить правило, верните счёт на странице «Счета»
+            </InfoNote>
+            <InfoNote v-if="hasRules" class="page-heading__hint">{{ SCHEDULER_NOTE }}</InfoNote>
         </header>
 
-        <div v-if="isLoading" class="rules-page__loading" :aria-busy="true" aria-label="Загрузка правил">
-            <Skeleton v-if="isLoadingVisible" height="16rem" border-radius="0.875rem" />
-        </div>
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка правил…" />
+
+        <TableSkeleton
+            v-if="isSkeletonShown"
+            :class="skeletonClasses"
+            :columns="TABLE_SKELETON_COLUMNS"
+            :row-count="TABLE_SKELETON_ROW_COUNT"
+            is-compact
+            aria-hidden="true"
+        />
 
         <div v-else-if="hasLoadError" class="state-card">
             <Message severity="error" :closable="false">{{ loadErrorText }}</Message>
@@ -357,8 +382,6 @@ function confirmRemoval(rule: RecurringRule): void {
                     </template>
                 </Column>
             </DataTable>
-
-            <p v-if="hasRules" class="rules-page__note">{{ SCHEDULER_NOTE }}</p>
         </template>
 
         <RuleDialog v-model:visible="isDialogOpen" :rule="editedRule" :accounts="accounts" :categories="categories" :time-zone="timeZone" />
@@ -373,12 +396,6 @@ function confirmRemoval(rule: RecurringRule): void {
 
 .rules-page .page-heading {
     margin-bottom: 0;
-}
-
-.rules-page__note {
-    max-width: 40rem;
-    color: var(--color-text-secondary);
-    font-size: 0.875rem;
 }
 
 /* Без min-width: 0 таблица растянула бы сетку страницы шире экрана, а широкие строки прокручиваются внутри таблицы */
@@ -464,7 +481,9 @@ function confirmRemoval(rule: RecurringRule): void {
     stroke-linejoin: round;
 }
 
-@media (max-width: 40rem) {
+/* Широкой раскладке правил нужно около 660 px, поэтому граница та же, что у таблицы операций: до 56rem расписание,
+   сумма и дата идут строками под названием */
+@media (max-width: 56rem) {
     .rules-table :deep(.rules-table__wide) {
         display: none;
     }
@@ -472,7 +491,9 @@ function confirmRemoval(rule: RecurringRule): void {
     .rules-table__narrow {
         display: block;
     }
+}
 
+@media (max-width: 40rem) {
     /* Подпись колонки шире самого переключателя: на узком экране она остаётся только для экранного диктора */
     .rules-table :deep(.rules-table__switch-header) .p-datatable-column-title {
         position: absolute;
@@ -494,6 +515,12 @@ function confirmRemoval(rule: RecurringRule): void {
 
     .rules-table__actions {
         gap: 0;
+    }
+
+    /* На телефоне кнопки строк 2.75rem, как в таблице операций: в крупную цель пальцем попасть легче */
+    .rules-table__actions :deep(.p-button.p-button-icon-only) {
+        width: 2.75rem;
+        height: 2.75rem;
     }
 
     .rules-table :deep(.rules-table__actions-header) {

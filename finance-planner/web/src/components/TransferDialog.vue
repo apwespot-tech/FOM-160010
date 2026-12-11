@@ -8,13 +8,16 @@ import Select from "primevue/select";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useTransferMutations } from "../composables/useTransfers";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, TransferInput } from "../types/ledger";
 import { listActiveAccountOptions } from "../utils/accountOptions";
+import { readBusyAriaLabel } from "../utils/buttons";
+import { buildAmountLabel, describeExchangeDifference } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
@@ -24,25 +27,34 @@ interface TransferForm {
     fromAccountId: number | null;
     toAccountId: number | null;
     amount: string;
+    amountIn: string;
     date: Date | null;
     note: string;
 }
 
 const NOTE_MAX_LENGTH = 255;
+const FORM_ID = "transfer-form";
 const FROM_INPUT_ID = "transfer-from-account";
 const FROM_LABEL_ID = buildLabelId(FROM_INPUT_ID);
 const TO_INPUT_ID = "transfer-to-account";
 const TO_LABEL_ID = buildLabelId(TO_INPUT_ID);
 const AMOUNT_INPUT_ID = "transfer-amount";
+const AMOUNT_IN_INPUT_ID = "transfer-amount-in";
 const DATE_INPUT_ID = "transfer-date";
 const NOTE_INPUT_ID = "transfer-note";
-const DATE_HINT = "Не позже сегодняшнего дня";
-const NOTE_HINT = "Попадёт в обе операции перевода";
-const TRANSFER_FACT = "Общий баланс от перевода не меняется. Изменить перевод нельзя: ошибочный удаляется и записывается заново";
+const DATE_HINT = "Не позже сегодня";
+const NOTE_HINT = "Попадёт в обе операции";
+const TRANSFER_BALANCE_FACT = "Общий баланс не изменится";
+// Между валютами зачисленную сумму назначает банк, поэтому её вводят вручную, а разницу с курсом Банка России считает сервер
+const CROSS_CURRENCY_FACT = "Разница с курсом Банка России станет курсовой и в доходы и расходы не войдёт";
+const TRANSFER_EDIT_FACT = "Ошибочный перевод удаляют и записывают заново";
+const AMOUNT_IN_HINT = "Сколько пришло по курсу вашего банка";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 const SHOWN_FIELD_NAMES = ["from_account_id", "to_account_id", "amount_out", "date", "note"];
+// Поле зачисления видно только при переводе между валютами: иначе его ошибка ушла бы под скрытое поле
+const CROSS_CURRENCY_FIELD_NAMES = [...SHOWN_FIELD_NAMES, "amount_in"];
 
 const props = defineProps<{
     accounts: Account[];
@@ -53,14 +65,33 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation } = useTransferMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<TransferForm>({
     fromAccountId: null,
     toAccountId: null,
     amount: "",
+    amountIn: "",
     date: null,
     note: "",
+});
+
+clearErrorsOnChange({
+    from_account_id: () => form.fromAccountId,
+    to_account_id: () => form.toAccountId,
+    amount_out: () => form.amount,
+    amount_in: () => form.amountIn,
+    date: () => form.date,
+    note: () => form.note,
 });
 
 const formError = ref("");
@@ -68,11 +99,22 @@ const todayDate = ref<Date | null>(null);
 
 const isSaving = computed(() => createMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Перевести"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Перевод…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount_out", { isRequired: true }));
 const noteDescription = computed(() => describeInput(NOTE_INPUT_ID, "note", { hasHint: true }));
+const amountInDescription = computed(() => describeInput(AMOUNT_IN_INPUT_ID, "amount_in", { hasHint: true, isRequired: true }));
+const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
+const fromCurrency = computed(() => readAccountCurrency(form.fromAccountId));
+const toCurrency = computed(() => readAccountCurrency(form.toAccountId));
+const isCrossCurrency = computed(() => form.fromAccountId !== null && form.toAccountId !== null && fromCurrency.value !== toCurrency.value);
+const amountTitle = computed(() => (isCrossCurrency.value ? "Списано" : "Сумма"));
+const amountLabel = computed(() => buildAmountLabel(fromCurrency.value, amountTitle.value));
+const amountInLabel = computed(() => buildAmountLabel(toCurrency.value, "Зачислено"));
+const shownFieldNames = computed(() => (isCrossCurrency.value ? CROSS_CURRENCY_FIELD_NAMES : SHOWN_FIELD_NAMES));
+const balanceFact = computed(() => (isCrossCurrency.value ? CROSS_CURRENCY_FACT : TRANSFER_BALANCE_FACT));
+const transferFact = computed(() => `${balanceFact.value}. ${TRANSFER_EDIT_FACT}`);
 
 // Счёт, выбранный в одном поле, в другом не предлагается: перевод на тот же счёт сервер всё равно отклонит
 const fromAccountOptions = computed(() => listActiveAccountOptions(props.accounts, form.toAccountId));
@@ -87,12 +129,21 @@ const fromPassThrough = computed(() => ({
 const toPassThrough = computed(() => ({ label: describeInput(TO_INPUT_ID, "to_account_id", { isRequired: true }) }));
 const datePassThrough = computed(() => ({ pcInputText: { root: describeInput(DATE_INPUT_ID, "date", { hasHint: true, isRequired: true }) } }));
 
+function readAccountCurrency(accountId: number | null): string | null {
+    if (accountId === null) {
+        return null;
+    }
+
+    return accountsById.value.get(accountId)?.currency ?? null;
+}
+
 function resetForm(): void {
     // Сегодняшний день пересчитывается при каждом открытии: вкладка могла пролежать открытой с вечера
     todayDate.value = isoDateToLocalDate(readTodayInTimeZone(props.timeZone));
     form.fromAccountId = null;
     form.toAccountId = null;
     form.amount = "";
+    form.amountIn = "";
     form.date = todayDate.value;
     form.note = "";
     formError.value = "";
@@ -117,19 +168,25 @@ function checkToAccount(): void {
     setFieldError("to_account_id", form.toAccountId === null ? "Выберите счёт зачисления" : null);
 }
 
-function checkAmount(): void {
-    const normalizedAmount = normalizeAmountInput(form.amount, true);
+function describeAmountError(amountText: string): string | null {
+    const normalizedAmount = normalizeAmountInput(amountText, true);
 
     if (normalizedAmount === null) {
-        setFieldError("amount_out", AMOUNT_FORMAT_TEXT);
-
-        return;
+        return AMOUNT_FORMAT_TEXT;
     }
 
     // Направление перевода задают счета, а не знак суммы
     const isPositive = !normalizedAmount.startsWith("-") && !isZeroAmount(normalizedAmount);
 
-    setFieldError("amount_out", isPositive ? null : AMOUNT_NOT_POSITIVE_TEXT);
+    return isPositive ? null : AMOUNT_NOT_POSITIVE_TEXT;
+}
+
+function checkAmount(): void {
+    setFieldError("amount_out", describeAmountError(form.amount));
+}
+
+function checkAmountIn(): void {
+    setFieldError("amount_in", isCrossCurrency.value ? describeAmountError(form.amountIn) : null);
 }
 
 function checkDate(): void {
@@ -146,6 +203,7 @@ function checkForm(): void {
     checkFromAccount();
     checkToAccount();
     checkAmount();
+    checkAmountIn();
     checkDate();
     checkNote();
 }
@@ -154,7 +212,9 @@ function checkForm(): void {
 function readFormValues(): TransferInput | null {
     const { fromAccountId, toAccountId, date } = form;
     const amountOut = normalizeAmountInput(form.amount);
-    const isIncomplete = fromAccountId === null || toAccountId === null || date === null || amountOut === null;
+    const amountIn = isCrossCurrency.value ? normalizeAmountInput(form.amountIn) : null;
+    const isAmountInMissing = isCrossCurrency.value && amountIn === null;
+    const isIncomplete = fromAccountId === null || toAccountId === null || date === null || amountOut === null || isAmountInMissing;
 
     if (isIncomplete) {
         return null;
@@ -164,6 +224,7 @@ function readFormValues(): TransferInput | null {
         fromAccountId,
         toAccountId,
         amountOut,
+        amountIn,
         date: localDateToIsoDate(date),
         note: form.note.trim(),
     };
@@ -175,7 +236,9 @@ function close(): void {
 
 function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
-    const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
+    const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames.value);
+
+    void focusFirstInvalidField(FORM_ID);
 
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
@@ -184,8 +247,18 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
+}
+
+function describeCreatedTransfer(exchangeDifference: string): string {
+    const difference = describeExchangeDifference(exchangeDifference);
+
+    if (difference === null) {
+        return "Перевод добавлен";
+    }
+
+    return `Перевод добавлен. Курсовая разница: ${difference.label} ${difference.amountText}`;
 }
 
 async function save(): Promise<void> {
@@ -199,12 +272,14 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
     try {
-        await createMutation.mutateAsync(values);
-        notifySuccess("Перевод добавлен");
+        const transfer = await createMutation.mutateAsync(values);
+        notifySuccess(describeCreatedTransfer(transfer.exchangeDifference));
         close();
     } catch (error) {
         showSaveError(error);
@@ -221,7 +296,7 @@ async function save(): Promise<void> {
         :close-on-escape="!isSaving"
         :close-button-props="closeButtonProps"
     >
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Откуда" :input-id="FROM_INPUT_ID" :error="fieldErrors.from_account_id" is-required>
                 <Select
                     v-model="form.fromAccountId"
@@ -254,7 +329,7 @@ async function save(): Promise<void> {
                 />
             </FormField>
 
-            <FormField label="Сумма, ₽" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount_out" is-required>
+            <FormField :label="amountLabel" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount_out" is-required>
                 <InputText
                     :id="AMOUNT_INPUT_ID"
                     v-model="form.amount"
@@ -264,7 +339,26 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount_out)"
                     fluid
-                    @blur="checkAmount"
+                />
+            </FormField>
+
+            <FormField
+                v-if="isCrossCurrency"
+                :label="amountInLabel"
+                :input-id="AMOUNT_IN_INPUT_ID"
+                :error="fieldErrors.amount_in"
+                :hint="AMOUNT_IN_HINT"
+                is-required
+            >
+                <InputText
+                    :id="AMOUNT_IN_INPUT_ID"
+                    v-model="form.amountIn"
+                    v-bind="amountInDescription"
+                    class="money"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    :invalid="Boolean(fieldErrors.amount_in)"
+                    fluid
                 />
             </FormField>
 
@@ -290,16 +384,22 @@ async function save(): Promise<void> {
                     :maxlength="NOTE_MAX_LENGTH"
                     :invalid="Boolean(fieldErrors.note)"
                     fluid
-                    @blur="checkNote"
                 />
             </FormField>
 
-            <p class="dialog-form__fact">{{ TRANSFER_FACT }}</p>
+            <InfoNote>{{ transferFact }}</InfoNote>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Перевести"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

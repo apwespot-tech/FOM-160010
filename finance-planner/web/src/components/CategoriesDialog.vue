@@ -7,6 +7,7 @@ import SelectButton from "primevue/selectbutton";
 import { computed, nextTick, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useCategoryMutations } from "../composables/useCategories";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
@@ -35,7 +36,7 @@ const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENG
 // Поле нового названия одно, ошибку другого поля сервер вернёт текстом над списками
 const SHOWN_FIELD_NAMES = ["name"];
 const MISSING_CODE = "not_found";
-const COMMON_FACT = "Общие категории есть у всех пользователей, их нельзя переименовать или удалить";
+const COMMON_FACT = "Общие категории нельзя переименовать или удалить";
 
 const props = defineProps<{
     categories: Category[];
@@ -57,9 +58,12 @@ const listError = ref("");
 
 const isBusy = computed(() => createMutation.isPending.value || renameMutation.isPending.value || deleteMutation.isPending.value);
 const closeButtonProps = computed(() => buildCloseButtonProps(isBusy.value));
-const isCreatingVisible = useDelayedFlag(computed(() => createMutation.isPending.value));
-const isRenamingVisible = useDelayedFlag(computed(() => renameMutation.isPending.value));
-const isDeletingVisible = useDelayedFlag(computed(() => deleteMutation.isPending.value));
+const isCreating = computed(() => createMutation.isPending.value);
+const isRenaming = computed(() => renameMutation.isPending.value);
+const isDeleting = computed(() => deleteMutation.isPending.value);
+const isCreatingVisible = useDelayedFlag(isCreating);
+const isRenamingVisible = useDelayedFlag(isRenaming);
+const isDeletingVisible = useDelayedFlag(isDeleting);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
 const renameDescribedBy = computed(() => (renameError.value ? RENAME_ERROR_ID : undefined));
 
@@ -178,7 +182,10 @@ async function addCategory(): Promise<void> {
 
     checkNewName();
 
+    // Фокус возвращается в поле названия: облачко с ошибкой видно, пока поле в фокусе
     if (hasFieldErrors()) {
+        focusElement(NAME_INPUT_ID);
+
         return;
     }
 
@@ -196,6 +203,8 @@ async function addCategory(): Promise<void> {
             listError.value = hiddenMessages.join(". ");
         } else if (!hasFieldErrors()) {
             listError.value = describeError(error);
+        } else {
+            focusElement(NAME_INPUT_ID);
         }
     }
 }
@@ -360,7 +369,7 @@ function close(): void {
                 </div>
 
                 <div>
-                    <Button type="submit" label="Добавить категорию" :loading="isCreatingVisible" :disabled="isBusy" />
+                    <Button type="submit" label="Добавить категорию" :loading="isCreatingVisible" :disabled="isBusy" :aria-busy="isCreating" />
                 </div>
             </form>
 
@@ -391,6 +400,7 @@ function close(): void {
                                     size="small"
                                     :loading="isRenamingVisible"
                                     :disabled="isBusy"
+                                    :aria-busy="isRenaming"
                                     @click="saveRename(category)"
                                 />
                                 <Button
@@ -429,6 +439,7 @@ function close(): void {
                                     severity="danger"
                                     :loading="isDeletingVisible"
                                     :disabled="isBusy"
+                                    :aria-busy="isDeleting"
                                     @click="removeCategory(category)"
                                 />
                             </div>
@@ -463,7 +474,7 @@ function close(): void {
                 </ul>
             </section>
 
-            <p class="dialog-form__fact">{{ COMMON_FACT }}</p>
+            <InfoNote>{{ COMMON_FACT }}</InfoNote>
 
             <div class="dialog-form__actions">
                 <Button type="button" label="Закрыть" severity="secondary" outlined :disabled="isBusy" @click="close" />

@@ -11,18 +11,25 @@ import type { ToggleButtonPassThroughMethodOptions } from "primevue/togglebutton
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useOperationMutations } from "../composables/useOperations";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, Category, CategoryKind, Operation, OperationValues } from "../types/ledger";
+import { describeAccountChoice } from "../utils/accountOptions";
+import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
+import type { CategoryOption } from "../utils/categoryOptions";
+import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { collectOperationChanges } from "../utils/ledgerChanges";
 import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS, isCategoryKind } from "../utils/ledgerLabels";
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface OperationForm {
     kind: CategoryKind;
@@ -41,6 +48,7 @@ interface SelectOption {
 const NOTE_MAX_LENGTH = 255;
 const DEFAULT_KIND: CategoryKind = "expense";
 const KIND_LABEL_ID = "operation-kind-label";
+const FORM_ID = "operation-form";
 const ACCOUNT_INPUT_ID = "operation-account";
 const ACCOUNT_LABEL_ID = buildLabelId(ACCOUNT_INPUT_ID);
 const CATEGORY_INPUT_ID = "operation-category";
@@ -48,7 +56,7 @@ const CATEGORY_LABEL_ID = buildLabelId(CATEGORY_INPUT_ID);
 const AMOUNT_INPUT_ID = "operation-amount";
 const DATE_INPUT_ID = "operation-date";
 const NOTE_INPUT_ID = "operation-note";
-const DATE_HINT = "Не позже сегодняшнего дня. Будущие платежи заводятся периодическими правилами";
+const DATE_HINT = "Не позже сегодня. Будущие платежи заводятся в «Регулярных операциях»";
 const AMOUNT_FORMAT_TEXT = "Введите сумму числом, например 1250.50";
 const AMOUNT_NOT_POSITIVE_TEXT = "Сумма должна быть больше нуля";
 const NOTE_TOO_LONG_TEXT = `Заметка не длиннее ${NOTE_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
@@ -71,7 +79,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useOperationMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, replaceFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    replaceFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<OperationForm>({
     kind: DEFAULT_KIND,
@@ -82,6 +99,14 @@ const form = reactive<OperationForm>({
     note: "",
 });
 
+clearErrorsOnChange({
+    account_id: () => form.accountId,
+    category_id: () => form.categoryId,
+    amount: () => form.amount,
+    date: () => form.date,
+    note: () => form.note,
+});
+
 const formError = ref("");
 const todayDate = ref<Date | null>(null);
 
@@ -89,12 +114,14 @@ const isEditing = computed(() => props.operation !== null);
 const header = computed(() => (isEditing.value ? "Изменить операцию" : "Новая операция"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
-const kindFact = computed(() => `Вид: ${CATEGORY_KIND_LABELS[form.kind]}. Вид после создания не меняется`);
+const kindFact = computed(() => `Вид «${CATEGORY_KIND_LABELS[form.kind]}» не меняется`);
 const maxDate = computed(() => todayDate.value ?? undefined);
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
 const noteDescription = computed(() => describeInput(NOTE_INPUT_ID, "note"));
+const accountsById = computed(() => new Map(props.accounts.map((account) => [account.id, account])));
+const amountLabel = computed(() => buildAmountLabel(readSelectedCurrency()));
 
 // Поля выбора и календарь PrimeVue передают связи с подсказкой и ошибкой своему фокусируемому элементу через pass-through.
 // При правке первым идёт счёт, поэтому фокус при открытии ставится на него
@@ -105,26 +132,38 @@ const accountPassThrough = computed(() => ({
 const categoryPassThrough = computed(() => ({ label: describeInput(CATEGORY_INPUT_ID, "category_id", { isRequired: true }) }));
 const datePassThrough = computed(() => ({ pcInputText: { root: describeInput(DATE_INPUT_ID, "date", { hasHint: true, isRequired: true }) } }));
 
-// Архивный счёт нельзя выбрать заново, но уже записанная на нём операция остаётся на нём
+// Архивный счёт нельзя выбрать заново, но уже записанная на нём операция остаётся на нём. Сумма записана в валюте счёта,
+// поэтому при правке предлагаются только счета в той же валюте
 const accountOptions = computed<SelectOption[]>(() => {
     const currentAccountId = props.operation?.accountId ?? null;
-    const selectableAccounts = props.accounts.filter((account) => !account.isArchived || account.id === currentAccountId);
+    const currentCurrency = currentAccountId === null ? null : (accountsById.value.get(currentAccountId)?.currency ?? null);
+    const selectableAccounts = props.accounts.filter((account) => isSelectableAccount(account, currentAccountId, currentCurrency));
 
-    return selectableAccounts.map((account) => ({ value: account.id, label: describeAccount(account) }));
+    return selectableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
-const categoryOptions = computed<SelectOption[]>(() => {
+const categoryOptions = computed<CategoryOption[]>(() => {
     const suitableCategories = props.categories.filter((category) => category.kind === form.kind);
 
-    return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
+    return suitableCategories.map(buildCategoryOption);
 });
 
-function describeAccount(account: Account): string {
-    if (account.isArchived) {
-        return `${account.name} (в архиве)`;
+function isSelectableAccount(account: Account, currentAccountId: number | null, currentCurrency: string | null): boolean {
+    if (account.id === currentAccountId) {
+        return true;
     }
 
-    return account.name;
+    const hasSuitableCurrency = currentCurrency === null || account.currency === currentCurrency;
+
+    return !account.isArchived && hasSuitableCurrency;
+}
+
+function readSelectedCurrency(): string | null {
+    if (form.accountId === null) {
+        return null;
+    }
+
+    return accountsById.value.get(form.accountId)?.currency ?? null;
 }
 
 function chooseDefaultAccountId(): number | null {
@@ -253,11 +292,12 @@ function showSaveError(error: unknown): void {
 
     if (hasServerFieldErrors) {
         replaceFieldErrors(error.fieldErrors);
+        void focusFirstInvalidField(FORM_ID);
 
         return;
     }
 
-    formError.value = describeError(error);
+    formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
 }
 
 async function saveOperation(values: OperationValues): Promise<void> {
@@ -293,6 +333,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -307,7 +349,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <div v-if="!isEditing" class="form-field-group" role="group" :aria-labelledby="KIND_LABEL_ID">
                 <span :id="KIND_LABEL_ID" class="operation-dialog__label">Вид</span>
                 <SelectButton
@@ -320,7 +362,7 @@ async function save(): Promise<void> {
                     :pt="KIND_PASS_THROUGH"
                 />
             </div>
-            <p v-else class="dialog-form__fact">{{ kindFact }}</p>
+            <InfoNote v-else>{{ kindFact }}</InfoNote>
 
             <FormField label="Счёт" :input-id="ACCOUNT_INPUT_ID" :error="fieldErrors.account_id" is-required>
                 <Select
@@ -350,13 +392,14 @@ async function save(): Promise<void> {
                     placeholder="Выберите категорию"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"
                 />
             </FormField>
 
-            <FormField label="Сумма, ₽" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
+            <FormField :label="amountLabel" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
                 <InputText
                     :id="AMOUNT_INPUT_ID"
                     v-model="form.amount"
@@ -366,7 +409,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount)"
                     fluid
-                    @blur="checkAmount"
                 />
             </FormField>
 
@@ -392,14 +434,20 @@ async function save(): Promise<void> {
                     :maxlength="NOTE_MAX_LENGTH"
                     :invalid="Boolean(fieldErrors.note)"
                     fluid
-                    @blur="checkNote"
                 />
             </FormField>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

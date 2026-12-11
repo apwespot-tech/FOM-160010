@@ -33,6 +33,7 @@ export async function logIn(username: string, password: string): Promise<User> {
     const body = await requestJson<UserBody>("/api/auth/login", {
         method: "POST",
         body: { username, password },
+        isSafeToRepeat: true,
     });
 
     return toUser(body);
@@ -56,7 +57,7 @@ export async function register(username: string, password: string, timeZone: str
 
 export async function logOut(): Promise<void> {
     try {
-        await requestJson<undefined>("/api/auth/logout", { method: "POST", isSessionProbe: true });
+        await requestJson<undefined>("/api/auth/logout", { method: "POST", isSessionProbe: true, isSafeToRepeat: true });
     } catch (error) {
         // Сессия уже закончилась сама: выход всё равно состоялся
         if (!isNotAuthenticated(error)) {
@@ -69,6 +70,7 @@ export async function updateTimeZone(timeZone: string): Promise<User> {
     const body = await requestJson<UserBody>(PROFILE_ENDPOINT, {
         method: "PATCH",
         body: { time_zone: timeZone },
+        isSafeToRepeat: true,
     });
 
     return toUser(body);

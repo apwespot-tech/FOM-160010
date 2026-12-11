@@ -26,6 +26,8 @@ esac
 EOF
 
 COPY --chown=app:app . .
+# Пустой том статики получает владельца из образа: так collectstatic в production-профиле может писать в него без root
+RUN install -d -o app -g app /app/staticfiles
 
 USER app
 

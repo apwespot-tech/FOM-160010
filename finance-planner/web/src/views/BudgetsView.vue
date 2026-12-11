@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Message from "primevue/message";
-import Skeleton from "primevue/skeleton";
 import { useConfirm } from "primevue/useconfirm";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -9,11 +8,15 @@ import { useRoute, useRouter } from "vue-router";
 import BudgetCard from "../components/BudgetCard.vue";
 import BudgetDialog from "../components/BudgetDialog.vue";
 import CategoriesDialog from "../components/CategoriesDialog.vue";
+import InfoNote from "../components/InfoNote.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
-import { useBudgetMutations, useBudgetsQuery } from "../composables/useBudgets";
+import BudgetCardSkeleton from "../components/skeletons/BudgetCardSkeleton.vue";
+import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefetch";
+import { useBudgetMutations, useBudgetsPrefetch, useBudgetsQuery } from "../composables/useBudgets";
 import { useBusyIds } from "../composables/useBusyIds";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
 import { usePageHeadingFocus } from "../composables/usePageHeadingFocus";
 import { describeError } from "../services/apiClient";
@@ -50,6 +53,9 @@ const isCategoriesDialogOpen = ref(false);
 const editedBudget = ref<Budget | null>(null);
 
 const { data, error, isError, isPending, refetch } = useBudgetsQuery(month);
+const isMonthLoaded = computed(() => data.value !== undefined);
+
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useBudgetsPrefetch());
 
 const budgets = computed(() => data.value?.items ?? []);
 const categories = computed(() => categoriesQuery.data.value ?? []);
@@ -63,7 +69,9 @@ const isCopying = computed(() => copyMutation.isPending.value);
 const isCopyingVisible = useDelayedFlag(isCopying);
 
 const isLoading = computed(() => isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
 
 // Сорвавшееся фоновое обновление не прячет уже загруженный список: он остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -188,17 +196,16 @@ function confirmRemoval(budget: Budget): void {
                 <Button label="Добавить бюджет" :disabled="!isReady || !hasFreeCategories" :aria-describedby="addHintId" @click="openCreateDialog" />
                 <Button label="Категории" severity="secondary" outlined :disabled="!isReady" @click="openCategoriesDialog" />
             </div>
-            <p v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
-                У всех категорий расходов уже есть бюджет на этот месяц. Новую категорию можно завести кнопкой «Категории»
-            </p>
+            <InfoNote v-if="isAddHintVisible" :id="ADD_HINT_ID" class="page-heading__hint">
+                У всех категорий расходов уже есть бюджет на этот месяц. Новую категорию добавляет кнопка «Категории»
+            </InfoNote>
         </header>
 
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка бюджетов…" />
 
-        <div v-if="isLoading" class="budgets-grid" :aria-busy="true" aria-label="Загрузка бюджетов">
-            <template v-if="isLoadingVisible">
-                <Skeleton v-for="index in SKELETON_CARD_COUNT" :key="index" height="9rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isSkeletonShown" class="budgets-grid" :class="skeletonClasses" aria-hidden="true">
+            <BudgetCardSkeleton v-for="index in SKELETON_CARD_COUNT" :key="index" />
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">
@@ -225,6 +232,7 @@ function confirmRemoval(budget: Budget): void {
                         outlined
                         :loading="isCopyingVisible"
                         :disabled="isCopying"
+                        :aria-busy="isCopying"
                         @click="copyFromPreviousMonth"
                     />
                 </div>
@@ -250,6 +258,7 @@ function confirmRemoval(budget: Budget): void {
                         text
                         :loading="isCopyingVisible"
                         :disabled="isCopying"
+                        :aria-busy="isCopying"
                         @click="copyFromPreviousMonth"
                     />
                 </div>

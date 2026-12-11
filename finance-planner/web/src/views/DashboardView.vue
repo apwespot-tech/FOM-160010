@@ -2,22 +2,29 @@
 import Button from "primevue/button";
 import Message from "primevue/message";
 import ProgressBar from "primevue/progressbar";
-import Skeleton from "primevue/skeleton";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import ExpenseChart from "../components/ExpenseChart.vue";
+import ExpenseChartEmpty from "../components/ExpenseChartEmpty.vue";
+import InfoNote from "../components/InfoNote.vue";
+import LoadingStatus from "../components/LoadingStatus.vue";
 import MonthSwitcher from "../components/MonthSwitcher.vue";
+import ExpenseChartSkeleton from "../components/skeletons/ExpenseChartSkeleton.vue";
+import SkeletonText from "../components/skeletons/SkeletonText.vue";
+import SummaryListSkeleton from "../components/skeletons/SummaryListSkeleton.vue";
 import { useAccountsQuery } from "../composables/useAccounts";
+import { useAdjacentMonthsPrefetch } from "../composables/useAdjacentMonthsPrefetch";
 import { useCategoriesQuery } from "../composables/useCategories";
-import { useDelayedFlag } from "../composables/useDelayedFlag";
-import { useSummaryQuery } from "../composables/useSummary";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
+import { buildMonthPeriod, useSummaryPrefetch, useSummaryQuery } from "../composables/useSummary";
 import { describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
 import type { Budget, ExpenseSlice, Goal, SummaryPeriod } from "../types/planning";
+import { describeExchangeDifference, FOREIGN_BALANCE_NOTE, isForeignCurrency } from "../utils/currencies";
 import { readTodayInTimeZone } from "../utils/dates";
-import { readMonthBounds, readMonthOfDate } from "../utils/months";
-import { formatMoney, NON_BREAKING_SPACE } from "../utils/money";
+import { readMonthOfDate } from "../utils/months";
+import { allowBreaksBetweenGroups, formatMoney, NON_BREAKING_SPACE } from "../utils/money";
 import { calculatePercent, calculateShare } from "../utils/progress";
 
 // Сводка API считает все суммы в рублях
@@ -28,9 +35,23 @@ const FULL_PERCENT = 100;
 const MONTH_TITLE_ID = "summary-month-title";
 const STALE_DATA_TEXT = "Сводка не обновилась, на экране прежние данные";
 const ACCOUNTS_ROUTE = { name: "accounts" };
-const OPERATIONS_ROUTE = { name: "operations" };
 const BUDGETS_ROUTE_NAME = "budgets";
 const GOALS_ROUTE = { name: "goals" };
+// Подписи известны до ответа сервера: заглушка показывает их настоящим текстом, и они переносятся так же, как на готовой странице
+const BALANCE_LABEL = "Общий баланс";
+const BALANCE_HINT = "На сегодня, со счетами в архиве";
+const INCOME_LABEL = "Доходы за месяц";
+const EXPENSE_LABEL = "Расходы за месяц";
+const MONTH_FIGURE_LABELS = [INCOME_LABEL, EXPENSE_LABEL];
+const TRANSFERS_NOTE = "Переводы между своими счетами в доходы и расходы не входят";
+const EXPENSES_TITLE = "Расходы по категориям";
+const BUDGETS_TITLE = "Бюджеты месяца";
+const BUDGETS_LINK_TEXT = "Все бюджеты месяца";
+const GOALS_TITLE = "Цели";
+const GOALS_LINK_TEXT = "Все цели";
+// Заглушка повторяет типичный месяц: три бюджета и две цели
+const BUDGET_SKELETON_COUNT = 3;
+const GOAL_SKELETON_COUNT = 2;
 
 const session = useSessionStore();
 const accountsQuery = useAccountsQuery();
@@ -41,21 +62,26 @@ const timeZone = computed(() => session.currentUser?.timeZone ?? FALLBACK_TIME_Z
 const currentMonth = computed(() => readMonthOfDate(readTodayInTimeZone(timeZone.value)));
 const month = ref(currentMonth.value);
 
-const period = computed<SummaryPeriod>(() => {
-    const bounds = readMonthBounds(month.value);
-
-    return { dateFrom: bounds.firstDay, dateTo: bounds.lastDay };
-});
+const period = computed<SummaryPeriod>(() => buildMonthPeriod(month.value));
 
 const { data, error, isError, isPending, refetch } = useSummaryQuery(period);
+const isMonthLoaded = computed(() => data.value !== undefined);
+
+useAdjacentMonthsPrefetch(month, isMonthLoaded, useSummaryPrefetch());
+
 // Ссылка на бюджеты открывает тот же месяц, что выбран на сводке
 const budgetsRoute = computed(() => ({ name: BUDGETS_ROUTE_NAME, query: { month: month.value } }));
 
 const categoriesById = computed(() => new Map((categoriesQuery.data.value ?? []).map((category) => [category.id, category])));
-const hasAccounts = computed(() => (accountsQuery.data.value?.items.length ?? 0) > 0);
+const accounts = computed(() => accountsQuery.data.value?.items ?? []);
+const hasAccounts = computed(() => accounts.value.length > 0);
+const hasForeignAccounts = computed(() => accounts.value.some((account) => isForeignCurrency(account.currency)));
 const totalBalanceText = computed(() => formatMoney(data.value?.totalBalance ?? "0.00", SUMMARY_CURRENCY));
 const incomeText = computed(() => formatMoney(data.value?.incomeTotal ?? "0.00", SUMMARY_CURRENCY));
 const expenseText = computed(() => formatMoney(data.value?.expenseTotal ?? "0.00", SUMMARY_CURRENCY));
+// Курсовая разница в доходы и расходы не входит: она видна отдельной строкой под итогами, если за месяц не равна нулю
+const exchangeDifference = computed(() => describeExchangeDifference(data.value?.exchangeDifference ?? "0.00"));
+const balanceNote = computed(() => buildBalanceNote(hasForeignAccounts.value));
 const budgets = computed(() => data.value?.budgets ?? []);
 const goals = computed(() => data.value?.goals ?? []);
 
@@ -66,7 +92,21 @@ const expenseSlices = computed<ExpenseSlice[]>(() => {
 });
 
 const isLoading = computed(() => isPending.value || accountsQuery.isPending.value || categoriesQuery.isPending.value);
-const isLoadingVisible = useDelayedFlag(isLoading);
+const isLoadingVisible = useDelayedFlag(isLoading, STEADY_INDICATOR_OPTIONS);
+const isSkeletonShown = computed(() => isLoading.value || isLoadingVisible.value);
+const skeletonClasses = computed(() => ({ "skeleton-waiting": !isLoadingVisible.value }));
+
+// Строка о пересчёте валют зависит от счетов, а счета могут прийти посреди загрузки. Решение принимается, когда заглушка
+// становится видимой, иначе она выросла бы на глазах. Пока счета неизвестны, место под строку остаётся: она есть у всех,
+// кто ведёт счёт в валюте, и у демонстрационных данных
+const hasForeignNoteInSkeleton = ref(true);
+const skeletonBalanceNote = computed(() => buildBalanceNote(hasForeignNoteInSkeleton.value));
+
+watch(isLoadingVisible, (isVisible) => {
+    if (isVisible) {
+        hasForeignNoteInSkeleton.value = accountsQuery.data.value === undefined || hasForeignAccounts.value;
+    }
+});
 
 // Сорвавшееся фоновое обновление не прячет уже загруженную сводку: она остаётся на экране с пометкой
 const hasData = computed(() => data.value !== undefined && accountsQuery.data.value !== undefined && categoriesQuery.data.value !== undefined);
@@ -75,6 +115,11 @@ const hasLoadError = computed(() => hasError.value && !hasData.value);
 const hasRefreshError = computed(() => hasError.value && hasData.value);
 const loadErrorText = computed(() => describeError(error.value ?? accountsQuery.error.value ?? categoriesQuery.error.value));
 const refreshErrorText = computed(() => `${STALE_DATA_TEXT}. ${loadErrorText.value}`);
+
+// Пояснение к общему балансу одной строкой: на какой день он посчитан и как учтена валюта
+function buildBalanceNote(hasForeignNote: boolean): string {
+    return hasForeignNote ? `${BALANCE_HINT}. ${FOREIGN_BALANCE_NOTE}` : BALANCE_HINT;
+}
 
 function readCategoryName(categoryId: number): string {
     return categoriesById.value.get(categoryId)?.name ?? MISSING_NAME;
@@ -133,12 +178,62 @@ function retryLoading(): void {
         </header>
 
         <MonthSwitcher v-model:month="month" :current-month="currentMonth" :title-id="MONTH_TITLE_ID" />
+        <LoadingStatus :is-active="isLoadingVisible" text="Загрузка сводки…" />
 
-        <div v-if="isLoading" class="summary-page__loading" :aria-busy="true" aria-label="Загрузка сводки">
-            <template v-if="isLoadingVisible">
-                <Skeleton height="7rem" border-radius="0.875rem" />
-                <Skeleton height="18rem" border-radius="0.875rem" />
-            </template>
+        <div v-if="isSkeletonShown" class="summary-page__skeleton" :class="skeletonClasses" aria-hidden="true">
+            <div class="summary-figures-block">
+                <div class="summary-figures">
+                    <div class="summary-figure">
+                        <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
+                        <SkeletonText class="summary-figure__value" width="10rem" />
+                        <InfoNote>{{ skeletonBalanceNote }}</InfoNote>
+                    </div>
+                    <div v-for="label in MONTH_FIGURE_LABELS" :key="label" class="summary-figure">
+                        <p class="summary-figure__label">{{ label }}</p>
+                        <SkeletonText class="summary-figure__value" width="9rem" />
+                    </div>
+                </div>
+                <InfoNote>{{ TRANSFERS_NOTE }}</InfoNote>
+            </div>
+
+            <div class="summary-panel">
+                <p class="summary-panel__title">{{ EXPENSES_TITLE }}</p>
+                <ExpenseChartSkeleton />
+            </div>
+
+            <!-- Ссылки появятся с данными, а пока их текст невидим и только держит место, чтобы заголовок переносился так же -->
+            <div class="summary-columns">
+                <div class="summary-panel">
+                    <div class="summary-panel__heading">
+                        <p class="summary-panel__title">{{ BUDGETS_TITLE }}</p>
+                        <span class="summary-panel__link-placeholder">{{ BUDGETS_LINK_TEXT }}</span>
+                    </div>
+                    <SummaryListSkeleton :item-count="BUDGET_SKELETON_COUNT" name-width="5rem">
+                        <template #value>
+                            <SkeletonText width="5.125rem" />
+                            <span>из</span>
+                            <SkeletonText width="5.125rem" />
+                        </template>
+                    </SummaryListSkeleton>
+                </div>
+                <div class="summary-panel">
+                    <div class="summary-panel__heading">
+                        <p class="summary-panel__title">{{ GOALS_TITLE }}</p>
+                        <span class="summary-panel__link-placeholder">{{ GOALS_LINK_TEXT }}</span>
+                    </div>
+                    <SummaryListSkeleton :item-count="GOAL_SKELETON_COUNT" name-width="8rem">
+                        <template #value>
+                            <SkeletonText width="2.5rem" />
+                        </template>
+                        <template #note>
+                            <span>Осталось</span>
+                            <SkeletonText width="5.5rem" />
+                            <span>до</span>
+                            <SkeletonText width="5.625rem" />
+                        </template>
+                    </SummaryListSkeleton>
+                </div>
+            </div>
         </div>
 
         <div v-else-if="hasLoadError" class="state-card">
@@ -163,36 +258,38 @@ function retryLoading(): void {
             <div class="summary-figures-block">
                 <section class="summary-figures" :aria-labelledby="MONTH_TITLE_ID">
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Общий баланс</p>
-                        <p class="summary-figure__value money">{{ totalBalanceText }}</p>
-                        <p class="summary-figure__hint">Все счета на сегодня, включая архив</p>
+                        <p class="summary-figure__label">{{ BALANCE_LABEL }}</p>
+                        <p class="summary-figure__value money">{{ allowBreaksBetweenGroups(totalBalanceText) }}</p>
+                        <InfoNote>{{ balanceNote }}</InfoNote>
                     </div>
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Доходы за месяц</p>
-                        <p class="summary-figure__value summary-figure__value--income money">{{ incomeText }}</p>
+                        <p class="summary-figure__label">{{ INCOME_LABEL }}</p>
+                        <p class="summary-figure__value summary-figure__value--income money">{{ allowBreaksBetweenGroups(incomeText) }}</p>
                     </div>
                     <div class="summary-figure">
-                        <p class="summary-figure__label">Расходы за месяц</p>
-                        <p class="summary-figure__value money">{{ expenseText }}</p>
+                        <p class="summary-figure__label">{{ EXPENSE_LABEL }}</p>
+                        <p class="summary-figure__value money">{{ allowBreaksBetweenGroups(expenseText) }}</p>
                     </div>
                 </section>
 
-                <p class="summary-figures-block__note">Доходы и расходы за месяц не включают переводы между своими счетами</p>
+                <InfoNote>{{ TRANSFERS_NOTE }}</InfoNote>
+                <p v-if="exchangeDifference" class="summary-figures-block__note">
+                    Курсовая разница за месяц: {{ exchangeDifference.label }} <span class="money">{{ exchangeDifference.amountText }}</span>,
+                    в доходы и расходы не входит
+                </p>
             </div>
 
             <section class="summary-panel" aria-labelledby="summary-expenses-title">
-                <h2 id="summary-expenses-title" class="summary-panel__title">Расходы по категориям</h2>
+                <h2 id="summary-expenses-title" class="summary-panel__title">{{ EXPENSES_TITLE }}</h2>
                 <ExpenseChart v-if="expenseSlices.length > 0" :slices="expenseSlices" />
-                <p v-else class="summary-panel__empty">
-                    Расходов за этот месяц нет. <RouterLink :to="OPERATIONS_ROUTE">Перейти к операциям</RouterLink>
-                </p>
+                <ExpenseChartEmpty v-else />
             </section>
 
             <div class="summary-columns">
                 <section class="summary-panel" aria-labelledby="summary-budgets-title">
                     <div class="summary-panel__heading">
-                        <h2 id="summary-budgets-title" class="summary-panel__title">Бюджеты месяца</h2>
-                        <RouterLink :to="budgetsRoute">Все бюджеты месяца</RouterLink>
+                        <h2 id="summary-budgets-title" class="summary-panel__title">{{ BUDGETS_TITLE }}</h2>
+                        <RouterLink :to="budgetsRoute">{{ BUDGETS_LINK_TEXT }}</RouterLink>
                     </div>
 
                     <ul v-if="budgets.length > 0" class="summary-list">
@@ -225,8 +322,8 @@ function retryLoading(): void {
 
                 <section class="summary-panel" aria-labelledby="summary-goals-title">
                     <div class="summary-panel__heading">
-                        <h2 id="summary-goals-title" class="summary-panel__title">Цели</h2>
-                        <RouterLink :to="GOALS_ROUTE">Все цели</RouterLink>
+                        <h2 id="summary-goals-title" class="summary-panel__title">{{ GOALS_TITLE }}</h2>
+                        <RouterLink :to="GOALS_ROUTE">{{ GOALS_LINK_TEXT }}</RouterLink>
                     </div>
 
                     <ul v-if="goals.length > 0" class="summary-list">
@@ -243,8 +340,14 @@ function retryLoading(): void {
                                 :aria-label="readGoalLabel(goal)"
                             />
                             <p v-if="goal.isReached" class="summary-list__note summary-list__note--reached">Цель достигнута</p>
-                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">Срок {{ goal.deadline }} вышел</p>
-                            <p v-else class="summary-list__note">Осталось {{ formatRubles(goal.remainingAmount) }} до {{ goal.deadline }}</p>
+                            <!-- Дата в классе money не разрывается по дефису на конце строки -->
+                            <p v-else-if="goal.isOverdue" class="summary-list__note summary-list__note--overdue">
+                                Срок <span class="money">{{ goal.deadline }}</span> вышел
+                            </p>
+                            <p v-else class="summary-list__note">
+                                Осталось <span class="money">{{ formatRubles(goal.remainingAmount) }}</span> до
+                                <span class="money">{{ goal.deadline }}</span>
+                            </p>
                         </li>
                     </ul>
                     <p v-else class="summary-panel__empty">Целей пока нет</p>
@@ -264,9 +367,10 @@ function retryLoading(): void {
     margin-bottom: 0;
 }
 
-.summary-page__loading {
+/* Заглушка повторяет страницу: итоги, панель диаграммы и две колонки с теми же интервалами */
+.summary-page__skeleton {
     display: grid;
-    gap: 1rem;
+    gap: 1.5rem;
 }
 
 .summary-figures {
@@ -304,13 +408,15 @@ function retryLoading(): void {
     font-size: 1.5rem;
     font-weight: 700;
     line-height: 1.2;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
+    white-space: normal;
 }
 
 .summary-figure__value--income {
     color: var(--color-success);
 }
 
-.summary-figure__hint,
 .summary-panel__empty {
     color: var(--color-text-secondary);
     font-size: 0.875rem;
@@ -321,6 +427,11 @@ function retryLoading(): void {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
     gap: 1rem;
+}
+
+/* Текст ссылки в заглушке невидим: он держит ширину будущей ссылки, а нажать на него нельзя */
+.summary-panel__link-placeholder {
+    visibility: hidden;
 }
 
 .summary-panel__heading {

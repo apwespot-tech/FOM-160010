@@ -4,7 +4,7 @@ from finance_planner.scheduler import Scheduler
 
 
 class Command(BaseCommand):
-    help = "Запускает планировщик: раз в час применяет периодические правила и завершается по SIGTERM"
+    help = "Запускает планировщик: раз в час проверяет курсы Банка России и применяет периодические правила, по SIGTERM завершается"
 
     def handle(self, *args: object, **options: object) -> None:
         scheduler = Scheduler()

@@ -3,18 +3,20 @@ from decimal import Decimal
 from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser
 from django.db import models
-from django.db.models import F, Q, Sum, Value
-from django.db.models.functions import Coalesce
+from django.db.models import ExpressionWrapper, F, Q, Sum, Value
+from django.db.models.functions import Coalesce, Round
+
+from currencies.models import CURRENCY_CODE_LENGTH, CURRENCY_CODE_PATTERN, ExchangeRate
 
 MONEY_MAX_DIGITS = 14
 MONEY_DECIMAL_PLACES = 2
+# Сумма в numeric(14,2) меньше 10 в двенадцатой степени: двенадцать цифр до точки
+MONEY_LIMIT = Decimal(10) ** (MONEY_MAX_DIGITS - MONEY_DECIMAL_PLACES)
 DEFAULT_CURRENCY = "RUB"
-CURRENCY_CODE_PATTERN = r"^[A-Z]{3}$"
 ACCOUNT_NAME_MAX_LENGTH = 100
 CATEGORY_NAME_MAX_LENGTH = 60
 NOTE_MAX_LENGTH = 255
 ACCOUNT_KIND_MAX_LENGTH = 16
-CURRENCY_CODE_LENGTH = 3
 CATEGORY_KIND_MAX_LENGTH = 8
 OPERATION_KIND_MAX_LENGTH = 12
 RULE_NAME_MAX_LENGTH = 100
@@ -65,6 +67,19 @@ TRANSFER_OPERATION_CONDITION = Q(kind__in=TRANSFER_OPERATION_KINDS, category__is
 
 def build_money_field() -> models.DecimalField:
     return models.DecimalField(max_digits=MONEY_MAX_DIGITS, decimal_places=MONEY_DECIMAL_PLACES)
+
+
+def build_rub_amount() -> Coalesce:
+    # Рублёвый эквивалент считается у каждой операции и округляется до копейки: ROUND в PostgreSQL округляет половину от нуля,
+    # как ROUND_HALF_UP в Python, поэтому итоги равны суммам эквивалентов, которые видны в списке операций.
+    # У рублёвой операции курса нет, соединение даёт NULL, и берётся сама сумма
+    amount = F("amount")
+    rate_value = F("exchange_rate__value")
+    rate_nominal = F("exchange_rate__nominal")
+    exact_rub_amount = ExpressionWrapper(amount * rate_value / rate_nominal, output_field=models.DecimalField())
+    rounded_rub_amount = Round(exact_rub_amount, MONEY_DECIMAL_PLACES)
+
+    return Coalesce(rounded_rub_amount, amount, output_field=build_money_field())
 
 
 def sum_operation_amounts(operation_kinds: list[str]) -> Coalesce:
@@ -257,6 +272,20 @@ class Operation(models.Model):
     )
 
     planned_date = models.DateField("плановая дата", null=True, blank=True)
+
+    # Операция по счёту в валюте ссылается на зафиксированную строку курса, рублёвая курса не имеет. Строки курсов не меняются
+    # и не удаляются, поэтому старая операция не пересчитывается. Индекс не нужен: операции по курсу никто не ищет,
+    # а обычный индекс хранил бы запись и для каждой рублёвой операции
+    exchange_rate = models.ForeignKey(
+        ExchangeRate,
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        db_index=False,
+        related_name="operations",
+        verbose_name="курс",
+    )
+
     created_at = models.DateTimeField("создана", auto_now_add=True)
 
     objects = OperationQuerySet.as_manager()
@@ -296,3 +325,11 @@ class Operation(models.Model):
 
     def __str__(self) -> str:
         return f"{self.date} {self.amount}"
+
+    @property
+    def amount_rub(self) -> Decimal:
+        # Проверяется идентификатор, а не сам курс: так у рублёвой операции не уходит лишний запрос к таблице курсов
+        if self.exchange_rate_id is None:
+            return self.amount
+
+        return self.exchange_rate.convert_to_rub(self.amount)

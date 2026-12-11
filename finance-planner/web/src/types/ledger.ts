@@ -7,6 +7,8 @@ export interface AccountBody {
     currency: string;
     initial_balance: string;
     balance: string;
+    balance_rub: string;
+    rate_date: string | null;
     is_archived: boolean;
     created_at: string;
 }
@@ -23,6 +25,8 @@ export interface Account {
     currency: string;
     initialBalance: string;
     balance: string;
+    balanceRub: string;
+    rateDate: string | null;
     isArchived: boolean;
     createdAt: string;
 }
@@ -35,6 +39,7 @@ export interface AccountList {
 export interface AccountCreateInput {
     name: string;
     kind: AccountKind;
+    currency: string;
     initialBalance: string;
 }
 
@@ -69,6 +74,12 @@ export interface CategoryInput {
     kind: CategoryKind;
 }
 
+export interface FixedRate {
+    date: string;
+    nominal: number;
+    value: string;
+}
+
 export interface OperationBody {
     id: number;
     kind: OperationKind;
@@ -79,6 +90,8 @@ export interface OperationBody {
     note: string;
     transfer_id: number | null;
     recurring_rule_id: number | null;
+    exchange_rate: FixedRate | null;
+    amount_rub: string;
     created_at: string;
 }
 
@@ -97,6 +110,8 @@ export interface Operation {
     note: string;
     transferId: number | null;
     recurringRuleId: number | null;
+    exchangeRate: FixedRate | null;
+    amountRub: string;
     createdAt: string;
 }
 
@@ -159,6 +174,8 @@ export interface TransferInput {
     fromAccountId: number;
     toAccountId: number;
     amountOut: string;
+    // Сумма зачисления нужна только между валютами: при одной валюте зачислено столько же, сколько списано
+    amountIn: string | null;
     date: string;
     note: string;
 }

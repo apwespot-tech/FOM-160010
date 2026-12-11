@@ -11,29 +11,36 @@ import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { ApiError, describeError } from "../services/apiClient";
 import { useSessionStore } from "../stores/session";
+import { readBusyAriaLabel } from "../utils/buttons";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
-import { listTimeZones } from "../utils/timeZones";
+import { SEARCH_FIELDS } from "../utils/search";
+import { listTimeZoneOptions } from "../utils/timeZones";
 
+const FORM_ID = "profile-form";
 const TIME_ZONE_INPUT_ID = "profile-time-zone";
 const TIME_ZONE_LABEL_ID = buildLabelId(TIME_ZONE_INPUT_ID);
-const TIME_ZONE_HINT = "По нему считается сегодняшний день: дата новой операции и проверка дат в будущем";
+const TIME_ZONE_HINT = "По нему определяется «сегодня» для дат операций";
 
 const isVisible = defineModel<boolean>("visible", { required: true });
 
 const session = useSessionStore();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, replaceFieldErrors } = useFieldErrors();
+const { clearErrorsOnChange, clearFieldErrors, describeInput, fieldErrors, focusFirstInvalidField, replaceFieldErrors } = useFieldErrors();
 
 const selectedTimeZone = ref("");
 const formError = ref("");
 const isSaving = ref(false);
 
+clearErrorsOnChange({
+    time_zone: () => selectedTimeZone.value,
+});
+
 const username = computed(() => session.currentUser?.username ?? "");
 const currentTimeZone = computed(() => session.currentUser?.timeZone ?? "");
-const timeZones = computed(() => listTimeZones(currentTimeZone.value));
+const timeZones = computed(() => listTimeZoneOptions(currentTimeZone.value));
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 
 // Поле выбора PrimeVue — это span с ролью combobox: связь с подсказкой и начальный фокус диалога передаются ему через pass-through
@@ -74,6 +81,7 @@ async function save(): Promise<void> {
 
         if (hasServerFieldErrors) {
             replaceFieldErrors(error.fieldErrors);
+            void focusFirstInvalidField(FORM_ID);
         } else {
             formError.value = describeError(error);
         }
@@ -93,7 +101,7 @@ async function save(): Promise<void> {
         :close-button-props="closeButtonProps"
         class="profile-dialog"
     >
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <dl class="profile-dialog__facts">
                 <dt>Логин</dt>
                 <dd>{{ username }}</dd>
@@ -106,6 +114,9 @@ async function save(): Promise<void> {
                     :aria-labelledby="TIME_ZONE_LABEL_ID"
                     :pt="timeZonePassThrough"
                     :options="timeZones"
+                    option-label="label"
+                    option-value="value"
+                    :filter-fields="SEARCH_FIELDS"
                     :invalid="Boolean(fieldErrors.time_zone)"
                     filter
                     filter-placeholder="Поиск пояса"
@@ -116,7 +127,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

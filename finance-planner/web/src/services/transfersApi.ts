@@ -21,18 +21,21 @@ function toTransfer(body: TransferBody): Transfer {
     };
 }
 
-// Сумма зачисления не отправляется: при одной валюте сервер берёт её равной сумме списания
 export async function createTransfer(input: TransferInput): Promise<Transfer> {
-    const body = await requestJson<TransferBody>(TRANSFERS_ENDPOINT, {
-        method: "POST",
-        body: {
-            from_account_id: input.fromAccountId,
-            to_account_id: input.toAccountId,
-            amount_out: input.amountOut,
-            date: input.date,
-            note: input.note,
-        },
-    });
+    const requestBody: Record<string, string | number> = {
+        from_account_id: input.fromAccountId,
+        to_account_id: input.toAccountId,
+        amount_out: input.amountOut,
+        date: input.date,
+        note: input.note,
+    };
+
+    // При одной валюте сумма зачисления не отправляется: сервер берёт её равной сумме списания
+    if (input.amountIn !== null) {
+        requestBody.amount_in = input.amountIn;
+    }
+
+    const body = await requestJson<TransferBody>(TRANSFERS_ENDPOINT, { method: "POST", body: requestBody });
 
     return toTransfer(body);
 }

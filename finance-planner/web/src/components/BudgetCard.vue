@@ -79,6 +79,7 @@ function requestRemoval(): void {
                 :aria-label="removeLabel"
                 :loading="isBusyVisible"
                 :disabled="isBusy"
+                :aria-busy="isBusy"
                 @click="requestRemoval"
             />
         </footer>
@@ -102,14 +103,18 @@ function requestRemoval(): void {
     border-color: var(--color-danger);
 }
 
+/* Длинное название категории не сжимается до пары букв рядом с лимитом: лимит переходит на следующую строку */
 .budget-card__header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.25rem 0.75rem;
 }
 
 .budget-card__name {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     font-size: 1.0625rem;
     font-weight: 600;

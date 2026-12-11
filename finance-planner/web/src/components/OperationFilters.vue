@@ -7,13 +7,17 @@ import { computed, nextTick, ref } from "vue";
 import FilterClearButton from "./FilterClearButton.vue";
 import FormField from "./FormField.vue";
 import type { Account, Category, OperationFilters } from "../types/ledger";
+import { describeAccountChoice } from "../utils/accountOptions";
+import { buildCategoryOption } from "../utils/categoryOptions";
+import type { CategoryOption } from "../utils/categoryOptions";
 import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
 import { buildLabelId } from "../utils/formIds";
 import { CATEGORY_KIND_LABELS, OPERATION_KIND_OPTIONS } from "../utils/ledgerLabels";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface OptionGroup {
     label: string;
-    items: Array<{ value: number; label: string }>;
+    items: CategoryOption[];
 }
 
 const DATE_FROM_INPUT_ID = "filter-date-from";
@@ -46,7 +50,8 @@ function toggleFilters(): void {
     isExpanded.value = !isExpanded.value;
 }
 
-const accountOptions = computed(() => props.accounts.map((account) => ({ value: account.id, label: account.name })));
+// Счёт в валюте подписан кодом валюты: два счёта «Карта» в рублях и в долларах иначе не различить
+const accountOptions = computed(() => props.accounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) })));
 
 // Категории сгруппированы по виду: у дохода и расхода могут быть одинаковые названия
 const categoryGroups = computed<OptionGroup[]>(() => {
@@ -54,8 +59,8 @@ const categoryGroups = computed<OptionGroup[]>(() => {
     const incomeItems = props.categories.filter((category) => category.kind === "income");
 
     return [
-        { label: CATEGORY_KIND_LABELS.expense, items: expenseItems.map((category) => ({ value: category.id, label: category.name })) },
-        { label: CATEGORY_KIND_LABELS.income, items: incomeItems.map((category) => ({ value: category.id, label: category.name })) },
+        { label: CATEGORY_KIND_LABELS.expense, items: expenseItems.map(buildCategoryOption) },
+        { label: CATEGORY_KIND_LABELS.income, items: incomeItems.map(buildCategoryOption) },
     ];
 });
 
@@ -204,6 +209,7 @@ function clearFilter(event: MouseEvent, clearCallback: (event: Event) => void, i
                     option-group-children="items"
                     placeholder="Все категории"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     show-clear
                     fluid

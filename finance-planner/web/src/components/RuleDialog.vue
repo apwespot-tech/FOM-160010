@@ -9,13 +9,19 @@ import SelectButton from "primevue/selectbutton";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
 import { useRuleMutations } from "../composables/useRules";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account, Category, CategoryKind } from "../types/ledger";
 import type { RecurringRule, RecurringRuleValues, RuleFrequency } from "../types/recurring";
+import { describeAccountChoice } from "../utils/accountOptions";
+import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
+import type { CategoryOption } from "../utils/categoryOptions";
+import { buildAmountLabel } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate, readTodayInTimeZone } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
@@ -24,6 +30,7 @@ import { CATEGORY_KIND_LABELS, CATEGORY_KIND_OPTIONS } from "../utils/ledgerLabe
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
 import { collectRuleChanges, describeSchedule, listDayOptions, RULE_FREQUENCY_OPTIONS } from "../utils/ruleLabels";
 import { isTodayFirstPlanDate, readIsoWeekDay } from "../utils/ruleSchedule";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface RuleForm {
     name: string;
@@ -46,6 +53,7 @@ const NAME_MAX_LENGTH = 100;
 const DEFAULT_KIND: CategoryKind = "expense";
 const DEFAULT_FREQUENCY: RuleFrequency = "monthly";
 const DEFAULT_DAY = 1;
+const FORM_ID = "rule-form";
 const NAME_INPUT_ID = "rule-name";
 const KIND_LABEL_ID = "rule-kind-label";
 const ACCOUNT_INPUT_ID = "rule-account";
@@ -58,17 +66,17 @@ const DAY_INPUT_ID = "rule-day";
 const DAY_LABEL_ID = buildLabelId(DAY_INPUT_ID);
 const START_INPUT_ID = "rule-start";
 const END_INPUT_ID = "rule-end";
-const NAME_HINT = "Попадёт в заметку каждой операции правила";
-const MONTH_DAY_HINT = "Если в месяце меньше дней, операция появится в последний день месяца";
-const START_HINT = "За прошедшие дни правило не начисляет: первая операция будет не раньше сегодняшнего дня";
-const END_HINT = "Можно оставить пустым, тогда правило бессрочное";
+const NAME_HINT = "Станет заметкой каждой операции";
+const MONTH_DAY_HINT = "В коротком месяце операция придёт в последний день";
+const START_HINT = "Прошедшие дни не начисляются";
+const END_HINT = "Без даты правило бессрочное";
 const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 35${NON_BREAKING_SPACE}000`;
-const TODAY_PLAN_DATE_TEXT = "Сегодня день расписания, поэтому операция за сегодня запишется сразу при сохранении";
+const TODAY_PLAN_DATE_TEXT = "Сегодня день расписания: операция за сегодня запишется сразу";
 // Сервер не знает, внесён ли уже этот платёж вручную, поэтому подсказка предлагает начать правило со следующего периода
 const NEXT_PERIOD_ADVICE: Record<RuleFrequency, string> = {
-    monthly: "Если операция за этот месяц уже записана вручную, начните правило со следующего месяца",
-    weekly: "Если операция за эту неделю уже записана вручную, начните правило со следующей недели",
+    monthly: "Если она уже записана вручную, начните правило со следующего месяца",
+    weekly: "Если она уже записана вручную, начните правило со следующей недели",
 };
 // Сообщение меняется вместе с полями формы, поэтому диктор читает его в паузе, а не перебивает объявление диалога
 const POLITE_NOTICE_PASS_THROUGH = { root: { role: "status", "aria-live": "polite" } };
@@ -89,7 +97,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useRuleMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<RuleForm>({
     name: "",
@@ -103,13 +120,23 @@ const form = reactive<RuleForm>({
     endDate: null,
 });
 
+clearErrorsOnChange({
+    name: () => form.name,
+    account_id: () => form.accountId,
+    category_id: () => form.categoryId,
+    amount: () => form.amount,
+    day: () => form.day,
+    start_date: () => form.startDate,
+    end_date: () => form.endDate,
+});
+
 const formError = ref("");
 
 const isEditing = computed(() => props.rule !== null);
 const header = computed(() => (isEditing.value ? "Изменить правило" : "Новое правило"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const dayOptions = computed(() => listDayOptions(form.frequency));
 const dayLabel = computed(() => (form.frequency === "monthly" ? "День месяца" : "День недели"));
@@ -117,6 +144,7 @@ const dayHint = computed(() => (form.frequency === "monthly" ? MONTH_DAY_HINT : 
 const minEndDate = computed(() => readStartDate() ?? undefined);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { hasHint: true, isRequired: true }));
 const amountDescription = computed(() => describeInput(AMOUNT_INPUT_ID, "amount", { isRequired: true }));
+const amountLabel = computed(() => buildAmountLabel(readSelectedCurrency()));
 const accountPassThrough = computed(() => ({ label: describeInput(ACCOUNT_INPUT_ID, "account_id", { isRequired: true }) }));
 const categoryPassThrough = computed(() => ({ label: describeInput(CATEGORY_INPUT_ID, "category_id", { isRequired: true }) }));
 const dayPassThrough = computed(() => ({ label: describeInput(DAY_INPUT_ID, "day", { hasHint: dayHint.value !== undefined, isRequired: true }) }));
@@ -152,7 +180,7 @@ const scheduleFact = computed(() => {
     const kindLabel = CATEGORY_KIND_LABELS[rule.kind];
     const schedule = describeSchedule(rule.frequency, rule.day);
 
-    return `${kindLabel}. ${schedule}, начало ${rule.startDate}. Расписание не меняется: для другого дня создайте новое правило`;
+    return `${kindLabel}. ${schedule}, с ${rule.startDate}. Для другого расписания нужно новое правило`;
 });
 
 // Новым счётом становится только действующий счёт той же валюты, а уже выбранный архивный счёт остаётся в списке
@@ -167,13 +195,13 @@ const accountOptions = computed<SelectOption[]>(() => {
         return isCurrent || (!account.isArchived && hasSameCurrency);
     });
 
-    return suitableAccounts.map((account) => ({ value: account.id, label: describeAccount(account) }));
+    return suitableAccounts.map((account) => ({ value: account.id, label: describeAccountChoice(account) }));
 });
 
-const categoryOptions = computed<SelectOption[]>(() => {
+const categoryOptions = computed<CategoryOption[]>(() => {
     const suitableCategories = props.categories.filter((category) => category.kind === form.kind);
 
-    return suitableCategories.map((category) => ({ value: category.id, label: category.name }));
+    return suitableCategories.map(buildCategoryOption);
 });
 
 // При правке начало берётся из правила: оно не меняется и в форме не показано
@@ -214,12 +242,11 @@ function readDefaultDay(frequency: RuleFrequency): number {
     return frequency === "monthly" ? today.getDate() : readIsoWeekDay(today);
 }
 
-function describeAccount(account: Account): string {
-    if (account.isArchived) {
-        return `${account.name} (в архиве)`;
-    }
+// Сумма правила записывается в валюте счёта, поэтому подпись поля следует за выбранным счётом
+function readSelectedCurrency(): string | null {
+    const selectedAccount = props.accounts.find((account) => account.id === form.accountId);
 
-    return account.name;
+    return selectedAccount?.currency ?? null;
 }
 
 function chooseDefaultAccountId(): number | null {
@@ -366,6 +393,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, SHOWN_FIELD_NAMES);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -373,7 +402,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 
@@ -416,6 +445,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -430,7 +461,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" :hint="NAME_HINT" is-required>
                 <InputText
                     :id="NAME_INPUT_ID"
@@ -441,11 +472,10 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     autofocus
                     fluid
-                    @blur="checkName"
                 />
             </FormField>
 
-            <p v-if="isEditing" class="dialog-form__fact">{{ scheduleFact }}</p>
+            <InfoNote v-if="isEditing">{{ scheduleFact }}</InfoNote>
 
             <div v-else class="rule-dialog__group" role="group" :aria-labelledby="KIND_LABEL_ID">
                 <span :id="KIND_LABEL_ID" class="rule-dialog__label">Вид</span>
@@ -487,13 +517,14 @@ async function save(): Promise<void> {
                     placeholder="Выберите категорию"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"
                 />
             </FormField>
 
-            <FormField label="Сумма, ₽" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
+            <FormField :label="amountLabel" :input-id="AMOUNT_INPUT_ID" :error="fieldErrors.amount" is-required>
                 <InputText
                     :id="AMOUNT_INPUT_ID"
                     v-model="form.amount"
@@ -503,7 +534,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.amount)"
                     fluid
-                    @blur="checkAmount"
                 />
             </FormField>
 
@@ -573,7 +603,14 @@ async function save(): Promise<void> {
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

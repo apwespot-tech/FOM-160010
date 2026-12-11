@@ -2,6 +2,7 @@ from http import HTTPStatus
 import json
 import logging
 from unittest import mock
+import uuid
 
 from django.conf import settings
 from django.core.exceptions import BadRequest, RequestDataTooBig
@@ -13,9 +14,11 @@ import pytest
 
 from finance_planner import errors
 from finance_planner.api import api
+from finance_planner.middleware import current_request_id, REQUEST_ID_HEADER
 from finance_planner.testing import JsonSender
 
 SAMPLE_URL = "/api/sample"
+SAMPLE_REQUEST_ID = "c5d0e7a2-sample"
 LOGIN_URL = "/api/auth/login"
 
 
@@ -52,6 +55,12 @@ LOGIN_URL = "/api/auth/login"
 )
 def test_error_has_code_and_russian_text(error: Exception, expected_status: HTTPStatus, expected_code: str) -> None:
     request = RequestFactory().get(SAMPLE_URL)
+    request.request_id = SAMPLE_REQUEST_ID
+    expected_body = {"code": expected_code, "detail": errors.ERROR_DETAILS[expected_code]}
+
+    # Номер запроса есть только у ответа 500: остальные ошибки пользователь исправляет сам, без журнала сервера
+    if expected_status == HTTPStatus.INTERNAL_SERVER_ERROR:
+        expected_body["request_id"] = SAMPLE_REQUEST_ID
 
     with mock.patch.object(errors.logger, "error"):
         response = api.on_exception(request, error)
@@ -59,7 +68,19 @@ def test_error_has_code_and_russian_text(error: Exception, expected_status: HTTP
     body = json.loads(response.content)
 
     assert response.status_code == expected_status
-    assert body == {"code": expected_code, "detail": errors.ERROR_DETAILS[expected_code]}
+    assert body == expected_body
+
+
+def test_unexpected_error_gets_request_id_without_middleware() -> None:
+    request = RequestFactory().get(SAMPLE_URL)
+
+    with mock.patch.object(errors.logger, "error"):
+        response = api.on_exception(request, RuntimeError("Сбой"))
+
+    body = json.loads(response.content)
+
+    assert str(uuid.UUID(body["request_id"])) == body["request_id"]
+    assert body["request_id"] == request.request_id
 
 
 def test_unexpected_error_is_logged_with_traceback() -> None:
@@ -88,11 +109,22 @@ def test_suspicious_operation_is_logged_as_security_error() -> None:
 def test_failing_route_answers_with_json(send_json: JsonSender) -> None:
     body = {"username": "boris", "password": "lantern-orbit-58"}
 
-    with mock.patch("users.services.register_user", side_effect=RuntimeError("Сбой")), mock.patch.object(errors.logger, "error"):
+    logged_request_ids = []
+
+    def remember_request_id(*args: object, **kwargs: object) -> None:
+        logged_request_ids.append(current_request_id.get())
+
+    with (
+        mock.patch("users.services.register_user", side_effect=RuntimeError("Сбой")),
+        mock.patch.object(errors.logger, "error", side_effect=remember_request_id),
+    ):
         response = send_json("POST", "/api/auth/register", body)
 
+    request_id = response[REQUEST_ID_HEADER]
+
     assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
-    assert response.json() == {"code": "internal_error", "detail": "Внутренняя ошибка сервера"}
+    assert response.json() == {"code": "internal_error", "detail": "Внутренняя ошибка сервера", "request_id": request_id}
+    assert logged_request_ids == [request_id]
 
 
 @pytest.mark.django_db

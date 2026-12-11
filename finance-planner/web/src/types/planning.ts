@@ -98,6 +98,7 @@ export interface SummaryBody {
     income_total: string;
     expense_total: string;
     expenses_by_category: CategoryExpenseBody[];
+    exchange_difference: string;
     budgets: BudgetBody[];
     goals: GoalBody[];
 }
@@ -114,6 +115,7 @@ export interface Summary {
     incomeTotal: string;
     expenseTotal: string;
     expensesByCategory: CategoryExpense[];
+    exchangeDifference: string;
     budgets: Budget[];
     goals: Goal[];
 }

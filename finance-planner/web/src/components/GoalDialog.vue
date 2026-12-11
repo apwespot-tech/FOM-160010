@@ -12,10 +12,12 @@ import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useGoalMutations } from "../composables/useGoals";
 import { useNotifier } from "../composables/useNotifier";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Account } from "../types/ledger";
 import type { Goal, GoalValues } from "../types/planning";
 import { describeAccountWithBalance } from "../utils/accountOptions";
+import { readBusyAriaLabel } from "../utils/buttons";
+import { RUBLE_CURRENCY } from "../utils/currencies";
 import { isoDateToLocalDate, localDateToIsoDate } from "../utils/dates";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { checkRequired } from "../utils/formChecks";
@@ -35,15 +37,15 @@ const NAME_MAX_LENGTH = 100;
 // Выбор PrimeVue не показывает подпись у варианта со значением null, поэтому «без счёта» записан нулём: id счёта не бывает нулём
 const NO_ACCOUNT = 0;
 const DEFAULT_SAVED_AMOUNT = "0.00";
-const RUBLE_CURRENCY = "RUB";
+const FORM_ID = "goal-form";
 const NAME_INPUT_ID = "goal-name";
 const TARGET_INPUT_ID = "goal-target";
 const DEADLINE_INPUT_ID = "goal-deadline";
 const ACCOUNT_INPUT_ID = "goal-account";
 const ACCOUNT_LABEL_ID = buildLabelId(ACCOUNT_INPUT_ID);
 const SAVED_INPUT_ID = "goal-saved";
-const ACCOUNT_HINT = "Прогресс считается от баланса рублёвого накопительного счёта. К счёту привязывается одна цель";
-const SAVED_HINT = "Сколько уже отложено. Эту сумму вы меняете сами";
+const ACCOUNT_HINT = "Прогресс по балансу рублёвого накопительного счёта, у счёта одна цель";
+const SAVED_HINT = "Сколько уже отложено, сумму меняете сами";
 const NAME_TOO_LONG_TEXT = `Название не длиннее ${NAME_MAX_LENGTH}${NON_BREAKING_SPACE}знаков`;
 const AMOUNT_FORMAT_TEXT = `Введите сумму числом, например 120${NON_BREAKING_SPACE}000`;
 const NO_ACCOUNT_LABEL = "Без счёта, накопленное вводится вручную";
@@ -62,7 +64,16 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useGoalMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<GoalForm>({
     name: "",
@@ -72,13 +83,21 @@ const form = reactive<GoalForm>({
     savedAmount: DEFAULT_SAVED_AMOUNT,
 });
 
+clearErrorsOnChange({
+    name: () => form.name,
+    target_amount: () => form.targetAmount,
+    deadline: () => form.deadline,
+    account_id: () => form.accountChoice,
+    saved_amount: () => form.savedAmount,
+});
+
 const formError = ref("");
 
 const isEditing = computed(() => props.goal !== null);
 const header = computed(() => (isEditing.value ? "Изменить цель" : "Новая цель"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const isManual = computed(() => form.accountChoice === NO_ACCOUNT);
 const nameDescription = computed(() => describeInput(NAME_INPUT_ID, "name", { isRequired: true }));
@@ -223,6 +242,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -230,7 +251,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 
@@ -266,6 +287,8 @@ async function save(): Promise<void> {
     const values = readFormValues();
 
     if (hasFieldErrors() || values === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -280,7 +303,7 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
             <FormField label="Название" :input-id="NAME_INPUT_ID" :error="fieldErrors.name" is-required>
                 <InputText
                     :id="NAME_INPUT_ID"
@@ -290,7 +313,6 @@ async function save(): Promise<void> {
                     :invalid="Boolean(fieldErrors.name)"
                     autofocus
                     fluid
-                    @blur="checkName"
                 />
             </FormField>
 
@@ -304,7 +326,6 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.target_amount)"
                     fluid
-                    @blur="checkTarget"
                 />
             </FormField>
 
@@ -353,14 +374,20 @@ async function save(): Promise<void> {
                     autocomplete="off"
                     :invalid="Boolean(fieldErrors.saved_amount)"
                     fluid
-                    @blur="checkSaved"
                 />
             </FormField>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

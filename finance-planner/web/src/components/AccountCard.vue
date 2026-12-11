@@ -4,8 +4,9 @@ import { computed, toRef } from "vue";
 
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import type { Account } from "../types/ledger";
+import { isForeignCurrency, RUBLE_CURRENCY } from "../utils/currencies";
 import { ACCOUNT_KIND_LABELS } from "../utils/ledgerLabels";
-import { formatMoney } from "../utils/money";
+import { allowBreaksBetweenGroups, formatMoney } from "../utils/money";
 
 const props = defineProps<{
     account: Account;
@@ -20,6 +21,10 @@ const emit = defineEmits<{
 const kindLabel = computed(() => ACCOUNT_KIND_LABELS[props.account.kind]);
 const balanceText = computed(() => formatMoney(props.account.balance, props.account.currency));
 const initialBalanceText = computed(() => formatMoney(props.account.initialBalance, props.account.currency));
+const isForeign = computed(() => isForeignCurrency(props.account.currency));
+const rubBalanceText = computed(() => formatMoney(props.account.balanceRub, RUBLE_CURRENCY));
+// Рядом с рублёвым эквивалентом стоит дата курса: без неё сумма читалась бы как точная на сегодня. Без курса эквивалента нет
+const hasRate = computed(() => props.account.rateDate !== null);
 const editLabel = computed(() => `Изменить счёт «${props.account.name}»`);
 const removeLabel = computed(() => `Удалить счёт «${props.account.name}»`);
 const cardClasses = computed(() => ({ "account-card--archived": props.account.isArchived }));
@@ -42,7 +47,12 @@ function requestRemoval(): void {
             <span class="account-card__kind">{{ kindLabel }}</span>
         </header>
 
-        <p class="account-card__balance money">{{ balanceText }}</p>
+        <p class="account-card__balance money">{{ allowBreaksBetweenGroups(balanceText) }}</p>
+        <p v-if="isForeign && hasRate" class="account-card__rub">
+            <span class="money">≈&#xA0;{{ rubBalanceText }}</span>
+            <span>по курсу Банка России на <span class="account-card__rate-date">{{ account.rateDate }}</span></span>
+        </p>
+        <p v-else-if="isForeign" class="account-card__rub">Курс Банка России ещё не загружен</p>
         <p class="account-card__meta">
             <span>Начальный остаток</span>
             <span class="money">{{ initialBalanceText }}</span>
@@ -58,6 +68,7 @@ function requestRemoval(): void {
                 :aria-label="removeLabel"
                 :loading="isBusyVisible"
                 :disabled="isBusy"
+                :aria-busy="isBusy"
                 @click="requestRemoval"
             />
         </footer>
@@ -80,14 +91,18 @@ function requestRemoval(): void {
     border-style: dashed;
 }
 
+/* Тип счёта всегда под названием: в ряду карточек метки стоят на одном месте при любой длине названия, а длинное
+   название не сжимается рядом с меткой до пары букв */
 .account-card__header {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
 }
 
 .account-card__name {
+    max-width: 100%;
+    min-width: 0;
     overflow: hidden;
     font-size: 1.0625rem;
     font-weight: 600;
@@ -109,6 +124,23 @@ function requestRemoval(): void {
     font-size: 1.375rem;
     font-weight: 700;
     line-height: 1.2;
+    /* Сумма на 12 знаков шире карточки на узком экране: вместо прокрутки страницы вбок она переносится на вторую строку
+       между группами разрядов (allowBreaksBetweenGroups) */
+    white-space: normal;
+}
+
+.account-card__rub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    margin-top: -0.5rem;
+    color: var(--color-text-secondary);
+    font-size: 0.875rem;
+}
+
+/* Дата курса не разрывается по дефису на узком экране */
+.account-card__rate-date {
+    white-space: nowrap;
 }
 
 .account-card__meta {

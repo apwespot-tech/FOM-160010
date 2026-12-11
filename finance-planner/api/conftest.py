@@ -1,8 +1,11 @@
+from collections.abc import Iterator
 import json
 
+from django.core.cache import cache
 from django.http import HttpResponse
 from django.test import Client
 import pytest
+from pytest_django.fixtures import Settings
 
 from finance_planner.testing import JsonSender
 from users.models import User
@@ -21,6 +24,22 @@ def read_csrf_token(client: Client) -> str:
         client.get(CSRF_URL)
 
     return client.cookies[CSRF_COOKIE_NAME].value
+
+
+@pytest.fixture(autouse=True)
+def fresh_cache() -> Iterator[None]:
+    # Ограничитель попыток входа хранит счётчики в кэше процесса: без очистки все тесты делили бы одну квоту
+    cache.clear()
+
+    yield
+
+    cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def plain_http(settings: Settings) -> None:
+    # Тестовый клиент ходит по HTTP. Если в config/.env выключен режим отладки, перенаправление на HTTPS сломало бы все запросы
+    settings.SECURE_SSL_REDIRECT = False
 
 
 @pytest.fixture

@@ -7,23 +7,28 @@ import Select from "primevue/select";
 import { computed, reactive, ref, watch } from "vue";
 
 import FormField from "./FormField.vue";
+import InfoNote from "./InfoNote.vue";
 import { useBudgetMutations } from "../composables/useBudgets";
 import { useDelayedFlag } from "../composables/useDelayedFlag";
 import { useFieldErrors } from "../composables/useFieldErrors";
 import { useNotifier } from "../composables/useNotifier";
-import { ApiError, describeError } from "../services/apiClient";
+import { ApiError, describeError, LOST_RESPONSE_DIALOG_HINT } from "../services/apiClient";
 import type { Category } from "../types/ledger";
 import type { Budget } from "../types/planning";
+import { readBusyAriaLabel } from "../utils/buttons";
+import { buildCategoryOption } from "../utils/categoryOptions";
 import { buildCloseButtonProps } from "../utils/dialogs";
 import { buildLabelId } from "../utils/formIds";
 import { formatMonthNameInText } from "../utils/months";
 import { isZeroAmount, NON_BREAKING_SPACE, normalizeAmountInput } from "../utils/money";
+import { SEARCH_FIELDS } from "../utils/search";
 
 interface BudgetForm {
     categoryId: number | null;
     limitAmount: string;
 }
 
+const FORM_ID = "budget-form";
 const CATEGORY_INPUT_ID = "budget-category";
 const CATEGORY_LABEL_ID = buildLabelId(CATEGORY_INPUT_ID);
 const LIMIT_INPUT_ID = "budget-limit";
@@ -44,11 +49,25 @@ const isVisible = defineModel<boolean>("visible", { required: true });
 
 const { createMutation, updateMutation } = useBudgetMutations();
 const { notifySuccess } = useNotifier();
-const { clearFieldErrors, describeInput, fieldErrors, hasFieldErrors, placeFieldErrors, setFieldError } = useFieldErrors();
+const {
+    clearErrorsOnChange,
+    clearFieldErrors,
+    describeInput,
+    fieldErrors,
+    focusFirstInvalidField,
+    hasFieldErrors,
+    placeFieldErrors,
+    setFieldError,
+} = useFieldErrors();
 
 const form = reactive<BudgetForm>({
     categoryId: null,
     limitAmount: "",
+});
+
+clearErrorsOnChange({
+    category_id: () => form.categoryId,
+    limit_amount: () => form.limitAmount,
 });
 
 const formError = ref("");
@@ -57,7 +76,7 @@ const isEditing = computed(() => props.budget !== null);
 const header = computed(() => (isEditing.value ? "Изменить бюджет" : "Новый бюджет"));
 const isSaving = computed(() => createMutation.isPending.value || updateMutation.isPending.value);
 const isSavingVisible = useDelayedFlag(isSaving);
-const saveLabel = computed(() => (isSavingVisible.value ? "Сохранение…" : "Сохранить"));
+const saveAriaLabel = computed(() => readBusyAriaLabel(isSavingVisible.value, "Сохранение…"));
 const closeButtonProps = computed(() => buildCloseButtonProps(isSaving.value));
 const monthName = computed(() => formatMonthNameInText(props.month));
 const limitDescription = computed(() => describeInput(LIMIT_INPUT_ID, "limit_amount", { isRequired: true }));
@@ -66,19 +85,19 @@ const limitDescription = computed(() => describeInput(LIMIT_INPUT_ID, "limit_amo
 const categoryOptions = computed(() => {
     const freeCategories = props.categories.filter((category) => category.kind === "expense" && !props.takenCategoryIds.has(category.id));
 
-    return freeCategories.map((category) => ({ value: category.id, label: category.name }));
+    return freeCategories.map(buildCategoryOption);
 });
 
 const fact = computed(() => {
     const budget = props.budget;
 
     if (budget === null) {
-        return `Месяц: ${monthName.value}`;
+        return `Бюджет на ${monthName.value}`;
     }
 
     const categoryName = props.categories.find((category) => category.id === budget.categoryId)?.name ?? MISSING_NAME;
 
-    return `Категория: ${categoryName}, месяц: ${monthName.value}. Категория и месяц бюджета не меняются`;
+    return `${categoryName}, ${monthName.value}. Категория и месяц не меняются`;
 });
 
 // Поле выбора PrimeVue передаёт связи с ошибкой своему фокусируемому элементу через pass-through.
@@ -131,6 +150,8 @@ function showSaveError(error: unknown): void {
     const serverFieldErrors = error instanceof ApiError ? error.fieldErrors : {};
     const hiddenMessages = placeFieldErrors(serverFieldErrors, shownFieldNames);
 
+    void focusFirstInvalidField(FORM_ID);
+
     if (hiddenMessages.length > 0) {
         formError.value = hiddenMessages.join(". ");
 
@@ -138,7 +159,7 @@ function showSaveError(error: unknown): void {
     }
 
     if (!hasFieldErrors()) {
-        formError.value = describeError(error);
+        formError.value = describeError(error, LOST_RESPONSE_DIALOG_HINT);
     }
 }
 
@@ -181,6 +202,8 @@ async function save(): Promise<void> {
     const limitAmount = normalizeAmountInput(form.limitAmount);
 
     if (hasFieldErrors() || limitAmount === null) {
+        void focusFirstInvalidField(FORM_ID);
+
         return;
     }
 
@@ -195,8 +218,8 @@ async function save(): Promise<void> {
 
 <template>
     <Dialog v-model:visible="isVisible" :header="header" modal :draggable="false" :close-on-escape="!isSaving" :close-button-props="closeButtonProps">
-        <form class="dialog-form" novalidate @submit.prevent="save">
-            <p class="dialog-form__fact">{{ fact }}</p>
+        <form :id="FORM_ID" class="dialog-form" novalidate @submit.prevent="save">
+            <InfoNote>{{ fact }}</InfoNote>
 
             <FormField v-if="!isEditing" label="Категория расходов" :input-id="CATEGORY_INPUT_ID" :error="fieldErrors.category_id" is-required>
                 <Select
@@ -211,6 +234,7 @@ async function save(): Promise<void> {
                     empty-message="У всех категорий расходов уже есть бюджет на этот месяц"
                     :invalid="Boolean(fieldErrors.category_id)"
                     filter
+                    :filter-fields="SEARCH_FIELDS"
                     filter-placeholder="Поиск категории"
                     fluid
                     @change="checkCategory"
@@ -228,14 +252,20 @@ async function save(): Promise<void> {
                     :autofocus="isEditing"
                     :invalid="Boolean(fieldErrors.limit_amount)"
                     fluid
-                    @blur="checkLimit"
                 />
             </FormField>
 
             <Message v-if="formError" severity="error" :closable="false">{{ formError }}</Message>
 
             <div class="dialog-form__actions">
-                <Button type="submit" :label="saveLabel" :loading="isSavingVisible" :disabled="isSaving" />
+                <Button
+                    type="submit"
+                    label="Сохранить"
+                    :aria-label="saveAriaLabel"
+                    :loading="isSavingVisible"
+                    :disabled="isSaving"
+                    :aria-busy="isSaving"
+                />
                 <Button type="button" label="Отмена" severity="secondary" outlined :disabled="isSaving" @click="close" />
             </div>
         </form>

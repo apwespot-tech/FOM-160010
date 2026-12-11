@@ -26,12 +26,15 @@ function toOperation(body: OperationBody): Operation {
         note: body.note,
         transferId: body.transfer_id,
         recurringRuleId: body.recurring_rule_id,
+        exchangeRate: body.exchange_rate,
+        amountRub: body.amount_rub,
         createdAt: body.created_at,
     };
 }
 
-export async function fetchOperations(parameters: OperationListParameters): Promise<OperationPage> {
+export async function fetchOperations(parameters: OperationListParameters, signal?: AbortSignal): Promise<OperationPage> {
     const body = await requestJson<OperationPageBody>(OPERATIONS_ENDPOINT, {
+        signal,
         query: {
             date_from: parameters.dateFrom,
             date_to: parameters.dateTo,

@@ -7,9 +7,9 @@ from ninja import Schema
 from pydantic import BeforeValidator, ConfigDict, Field, PlainSerializer, StringConstraints, WithJsonSchema
 from pydantic_core import PydanticCustomError
 
-from ledger.schemas import check_positive_amount_format, check_year_range, MoneyOut, PlannerDate, PositiveAmount, StrictId, TEXT_CHARACTER_CHECK
+from ledger.schemas import check_positive_amount_format, MoneyOut, PositiveAmount, StrictId, TEXT_CHARACTER_CHECK
 from planning.models import GOAL_NAME_MAX_LENGTH
-from users.schemas import StrictInput
+from users.schemas import check_year_range, PlannerDate, StrictInput
 
 MONTH_PATTERN = re.compile(r"([0-9]{4})-([0-9]{2})")
 MONTH_FORMAT_MESSAGE = "Месяц записывается строкой вида 2026-11"
@@ -146,5 +146,6 @@ class SummaryOut(Schema):
     income_total: MoneyOut
     expense_total: MoneyOut
     expenses_by_category: list[CategoryExpenseOut]
+    exchange_difference: MoneyOut
     budgets: list[BudgetOut]
     goals: list[GoalOut]

@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { nextTick, ref, watch } from "vue";
 
 import type { FieldErrors } from "../types/api";
 import { buildErrorId, buildHintId } from "../utils/formIds";
@@ -79,10 +79,35 @@ export function useFieldErrors() {
         };
     }
 
+    // Ошибка поля пропадает с первым же изменением его значения: человек начал исправлять, и облачко с красной рамкой
+    // больше не нужны. Заново поля проверяются при сохранении. Ключи — имена полей API, значения читают поле формы
+    function clearErrorsOnChange(fieldReaders: Record<string, () => unknown>): void {
+        for (const [fieldName, readField] of Object.entries(fieldReaders)) {
+            watch(readField, () => {
+                if (fieldName in fieldErrors.value) {
+                    setFieldError(fieldName, null);
+                }
+            });
+        }
+    }
+
+    // После неудачного сохранения фокус встаёт на первое поле с ошибкой: под ним появляется облачко с текстом, а экранный
+    // диктор читает подпись поля вместе с ошибкой. Поле выбора PrimeVue фокусируется через span с ролью combobox
+    async function focusFirstInvalidField(formId: string): Promise<void> {
+        await nextTick();
+
+        const invalidField = document.getElementById(formId)?.querySelector("[data-invalid=\"true\"]");
+        const focusTarget = invalidField?.querySelector<HTMLElement>("input, textarea, [role=\"combobox\"], [tabindex=\"0\"]");
+
+        focusTarget?.focus();
+    }
+
     return {
+        clearErrorsOnChange,
         clearFieldErrors,
         describeInput,
         fieldErrors,
+        focusFirstInvalidField,
         hasFieldErrors,
         placeFieldErrors,
         replaceFieldErrors,

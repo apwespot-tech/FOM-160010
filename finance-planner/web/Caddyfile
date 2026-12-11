@@ -1,0 +1,57 @@
+{
+	# Медленный клиент не держит соединение бесконечно: заголовки и тело запроса читаются не дольше 10 секунд
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+		}
+	}
+}
+
+# Django ставит эти заголовки ответам API и админки сам, а файлы интерфейса и статику Caddy отдаёт без Django
+(static_security_headers) {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# Синхронный воркер Gunicorn не должен ждать медленного клиента: Caddy сначала читает тело запроса целиком, до 4 МБ,
+	# это больше предела Django в 2.5 МБ, и только потом передаёт запрос в api. Пути без косой черты тоже уходят в Django
+	@backend path /api /api/* /admin /admin/*
+	handle @backend {
+		reverse_proxy api:8000 {
+			request_buffers 4MB
+		}
+	}
+
+	# Стили и скрипты админки собирает collectstatic в общий том, и Caddy отдаёт их сам, без Django
+	handle_path /static/* {
+		import static_security_headers
+		root * /srv/static
+		file_server
+	}
+
+	# Имена файлов в /assets/ меняются с каждой сборкой, поэтому браузер хранит их год. Отсутствующий файл получает 404,
+	# а не index.html: вкладка, открытая до пересборки, не примет страницу за скрипт
+	handle /assets/* {
+		import static_security_headers
+		root * /srv/web
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Маршруты интерфейса живут в браузере: неизвестный путь получает index.html, а страницу выбирает Vue Router.
+	# index.html браузер сверяет с сервером при каждом открытии, иначе после пересборки он ссылался бы на удалённые файлы
+	handle {
+		import static_security_headers
+		root * /srv/web
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

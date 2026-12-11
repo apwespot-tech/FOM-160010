@@ -18,14 +18,22 @@ describe("FormField", () => {
         expect(wrapper.get("#amount-hint").text()).toBe("Например 1250.50");
     });
 
-    it("shows the error instead of the hint", () => {
+    it("keeps the hint in place and puts the error into a bubble under the field", () => {
         const props = { label: "Сумма", inputId: "amount", hint: "Например 1250.50", error: "Введите сумму" };
         const wrapper = mount(FormField, { props });
         const error = wrapper.get("#amount-error");
 
-        expect(wrapper.find("#amount-hint").exists()).toBe(false);
-        expect(error.attributes("role")).toBe("alert");
+        expect(wrapper.find("#amount-hint").exists()).toBe(true);
+        expect(error.classes()).toContain("form-field__bubble");
         expect(error.text()).toBe("Введите сумму");
+        expect(wrapper.get(".form-field").attributes("data-invalid")).toBe("true");
+    });
+
+    it("leaves a field without an error unmarked", () => {
+        const wrapper = mount(FormField, { props: { label: "Сумма", inputId: "amount" } });
+
+        expect(wrapper.find("#amount-error").exists()).toBe(false);
+        expect(wrapper.get(".form-field").attributes("data-invalid")).toBeUndefined();
     });
 
     it("hides the required mark from screen readers", () => {

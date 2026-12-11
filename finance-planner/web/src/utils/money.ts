@@ -12,6 +12,7 @@ const LEADING_ZEROS_PATTERN = /^0+(?=[0-9])/;
 const ZERO_DIGITS_PATTERN = /^0+$/;
 const WHITESPACE_PATTERN = /\s/g;
 const UNICODE_MINUS_PATTERN = /\u2212/g;
+const GROUP_SEPARATOR_PATTERN = /(?<=[0-9])\u00a0(?=[0-9])/g;
 const GROUP_SIZE = 3;
 const CENT_DIGITS = 2;
 // Разряды отделяются в числах от пяти знаков, четырёхзначные пишутся слитно. В столбце таблицы делят и четырёхзначные
@@ -35,6 +36,13 @@ export function groupThousands(integerDigits: string, groupingDigits: number = D
     }
 
     return groups.join(NON_BREAKING_SPACE);
+}
+
+// Крупная сумма стоит в своей строке одна, и шире карточки она бывает только на узком экране. Обычный пробел между
+// разрядами переносит её между группами, а не посреди группы, как overflow-wrap: anywhere. Перед знаком валюты
+// пробел остаётся неразрывным, и знак не уходит на строку один
+export function allowBreaksBetweenGroups(moneyText: string): string {
+    return moneyText.replace(GROUP_SEPARATOR_PATTERN, " ");
 }
 
 export function describeCurrency(currencyCode: string): string {

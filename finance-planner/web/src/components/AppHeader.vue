@@ -4,9 +4,12 @@ import Button from "primevue/button";
 import { computed, defineAsyncComponent, ref, useTemplateRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import { useDelayedFlag } from "../composables/useDelayedFlag";
+import LoadingStatus from "./LoadingStatus.vue";
+import { STEADY_INDICATOR_OPTIONS, useDelayedFlag } from "../composables/useDelayedFlag";
 import { useNotifier } from "../composables/useNotifier";
+import { navigationProgress } from "../router";
 import { useSessionStore } from "../stores/session";
+import { readBusyAriaLabel } from "../utils/buttons";
 
 interface NavigationLink {
     routeName: string;
@@ -19,7 +22,7 @@ const NAVIGATION_LINKS: NavigationLink[] = [
     { routeName: "operations", label: "Операции" },
     { routeName: "budgets", label: "Бюджеты" },
     { routeName: "goals", label: "Цели" },
-    { routeName: "recurring", label: "Периодические" },
+    { routeName: "recurring", label: "Регулярные операции" },
 ];
 
 // Диалог с выбором пояса нужен редко, поэтому его код грузится при первом открытии, а не вместе с каждой страницей
@@ -41,6 +44,9 @@ const hasOpenedProfile = ref(false);
 const menuButton = useTemplateRef<HTMLButtonElement>("menuButton");
 
 const isLoggingOutVisible = useDelayedFlag(isLoggingOut);
+// У кнопки-значка нет видимой подписи, поэтому имя для диктора есть всегда, а во время выхода оно говорит о ходе действия
+const logOutAriaLabel = computed(() => readBusyAriaLabel(isLoggingOutVisible.value, "Выход…") ?? "Выйти");
+const isNavigationIndicatorVisible = useDelayedFlag(navigationProgress.isPending, STEADY_INDICATOR_OPTIONS);
 const username = computed(() => session.currentUser?.username ?? "");
 const menuClasses = computed(() => ({ "app-header__menu--open": isMenuOpen.value }));
 
@@ -132,17 +138,42 @@ watch(
 
                     <div class="app-header__user">
                         <span class="app-header__username" :title="username">{{ username }}</span>
+                        <!-- Кнопки-значки с рамкой: подпись видна во всплывающей подсказке, а диктор читает её из aria-label -->
                         <div class="app-header__user-actions">
-                            <Button label="Профиль" severity="secondary" size="small" text @click="openProfile" />
                             <Button
-                                label="Выйти"
+                                class="app-header__icon-button"
                                 severity="secondary"
                                 size="small"
                                 outlined
+                                aria-label="Профиль"
+                                title="Профиль"
+                                @click="openProfile"
+                            >
+                                <template #icon>
+                                    <svg class="app-header__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <circle cx="8" cy="5.25" r="2.75" />
+                                        <path d="M2.75 14c.6-2.6 2.6-4.25 5.25-4.25s4.65 1.65 5.25 4.25" />
+                                    </svg>
+                                </template>
+                            </Button>
+                            <Button
+                                class="app-header__icon-button"
+                                severity="secondary"
+                                size="small"
+                                outlined
+                                :aria-label="logOutAriaLabel"
+                                title="Выйти"
                                 :loading="isLoggingOutVisible"
                                 :disabled="isLoggingOut"
+                                :aria-busy="isLoggingOut"
                                 @click="logOut"
-                            />
+                            >
+                                <template #icon>
+                                    <svg class="app-header__icon" viewBox="0 0 16 16" aria-hidden="true">
+                                        <path d="M6.5 2.75H3.75a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H6.5M10.25 5l3 3-3 3M13.25 8H6" />
+                                    </svg>
+                                </template>
+                            </Button>
                         </div>
                     </div>
                 </div>
@@ -152,6 +183,9 @@ watch(
 
             <RouterLink v-else class="app-header__login-link" :to="LOGIN_ROUTE">Войти</RouterLink>
         </div>
+
+        <div v-if="isNavigationIndicatorVisible" class="app-header__progress" aria-hidden="true" />
+        <LoadingStatus :is-active="isNavigationIndicatorVisible" text="Загрузка раздела…" />
     </header>
 </template>
 
@@ -159,6 +193,49 @@ watch(
 .app-header {
     border-bottom: 1px solid var(--color-border);
     background: var(--color-surface);
+}
+
+/* Полоса перехода прижата к верхнему краю окна и не сдвигает страницу. Шапка не закреплена, а переход часто начинается
+   со ссылки внизу длинной страницы: у шапки полосу не было бы видно. Бегущий отрезок не обещает долю загрузки,
+   он только показывает, что переход идёт */
+.app-header__progress {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 1000;
+    height: 0.1875rem;
+    overflow: hidden;
+}
+
+.app-header__progress::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 40%;
+    background: var(--color-accent);
+    animation: app-header-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes app-header-progress {
+    from {
+        transform: translateX(-100%);
+    }
+
+    to {
+        transform: translateX(250%);
+    }
+}
+
+/* Бегущий отрезок при уменьшенном движении замер бы за краем: полоса становится сплошной и медленно меняет яркость,
+   как спиннеры (loading-pulse в main.css) */
+@media (prefers-reduced-motion: reduce) {
+    .app-header__progress::before {
+        width: 100%;
+        animation: loading-pulse 2s ease-in-out infinite !important;
+    }
 }
 
 .app-header__bar {
@@ -284,6 +361,21 @@ watch(
     gap: 0.5rem;
 }
 
+.app-header__icon-button.p-button-icon-only {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+.app-header__icon {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 .app-header__username {
     overflow: hidden;
     max-width: 12rem;
@@ -343,6 +435,20 @@ watch(
         margin-left: 0;
         padding-top: 0.75rem;
         border-top: 1px solid var(--color-border);
+    }
+
+    /* В меню телефона кнопки-значки крупнее, как кнопки строк таблиц: в цель 2.75rem пальцем попасть легче */
+    .app-header__icon-button.p-button-icon-only {
+        width: 2.75rem;
+        height: 2.75rem;
+    }
+}
+
+/* При ширине меньше 360 px логотип с названием, промежуток и кнопка «Меню» не помещались в строку, и кнопка уходила
+   под логотип */
+@media (max-width: 22.4375rem) {
+    .brand__title {
+        font-size: 0.9375rem;
     }
 }
 </style>

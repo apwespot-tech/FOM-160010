@@ -7,6 +7,7 @@ from django.http import HttpResponse
 from django.test.utils import CaptureQueriesContext
 import pytest
 
+from currencies.models import ExchangeRate
 from finance_planner.testing import JsonSender
 from ledger import services
 from ledger.models import Account, Category, Operation, Transfer
@@ -202,27 +203,6 @@ def test_create_transfer_rejects_archived_accounts(send_json: JsonSender, user: 
     assert not Transfer.objects.exists()
 
 
-@pytest.mark.usefixtures("signed_in_user")
-def test_create_transfer_rejects_other_currency(send_json: JsonSender, user: User, card_account: Account) -> None:
-    # Счёт в валюте API пока не открывает, поэтому он создаётся напрямую, как появится после загрузки курсов
-    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
-    response = send_json("POST", TRANSFERS_URL, build_transfer_body(card_account, dollar_account))
-
-    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-    assert read_messages(response) == {"to_account_id": "Перевод между счетами в разных валютах пока недоступен"}
-
-
-@pytest.mark.usefixtures("signed_in_user")
-def test_other_currency_hides_the_amount_comparison(send_json: JsonSender, user: User, card_account: Account) -> None:
-    # Суммы сверяются только при одной валюте: вторая ошибка противоречила бы первой
-    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
-    body = build_transfer_body(card_account, dollar_account, amount_in="80.00")
-    response = send_json("POST", TRANSFERS_URL, body)
-
-    assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-    assert read_messages(response) == {"to_account_id": "Перевод между счетами в разных валютах пока недоступен"}
-
-
 @pytest.mark.usefixtures("signed_in_user", "frozen_now")
 def test_create_transfer_checks_users_today(send_json: JsonSender, card_account: Account, savings_account: Account) -> None:
     tomorrow = USER_TODAY + timedelta(days=1)
@@ -324,11 +304,11 @@ def test_failure_after_first_write_leaves_no_half_transfer(
     # Сбой имитируется после записи перевода и списания, до зачисления: транзакция должна откатить обе записи
     create_operation = services.create_transfer_operation
 
-    def fail_on_incoming(transfer: Transfer, account: Account, kind: str, amount: Decimal) -> Operation:
+    def fail_on_incoming(transfer: Transfer, account: Account, kind: str, amount: Decimal, exchange_rate: ExchangeRate | None) -> Operation:
         if kind == "transfer_in":
             raise RuntimeError("сбой посреди перевода")
 
-        return create_operation(transfer, account, kind, amount)
+        return create_operation(transfer, account, kind, amount, exchange_rate)
 
     monkeypatch.setattr(services, "create_transfer_operation", fail_on_incoming)
 

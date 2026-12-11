@@ -4,6 +4,8 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 TRUE_VALUES = {"1", "on", "true", "yes"}
+# Так помечены секреты в образцах config/.env.example и config/.env.production.example
+PLACEHOLDER_SECRET = "REPLACE-THIS"
 
 
 def read_required_variable(name: str) -> str:
@@ -33,6 +35,23 @@ def read_flag(name: str, default: bool) -> bool:
     return value in TRUE_VALUES
 
 
+def read_integer(name: str, default: int, minimum: int) -> int:
+    value = os.environ.get(name, "").strip()
+
+    if not value:
+        return default
+
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise ImproperlyConfigured(f"Переменная окружения {name} должна быть целым числом") from error
+
+    if number < minimum:
+        raise ImproperlyConfigured(f"Переменная окружения {name} должна быть не меньше {minimum}")
+
+    return number
+
+
 def read_list(name: str, default: str) -> list[str]:
     raw_value = read_optional_variable(name, default)
     items = [item.strip() for item in raw_value.split(",")]
@@ -58,6 +77,7 @@ INSTALLED_APPS = [
     # Корневой пакет подключён как приложение ради команды run_scheduler: она вызывает сервисы нескольких приложений
     "finance_planner",
     "users",
+    "currencies",
     "ledger",
     "planning",
     "recurring",
@@ -66,7 +86,47 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "users.User"
 SESSION_ENGINE = "finance_planner.sessions"
 
+# Кука сессии недоступна скриптам и не уходит с запросами POST с чужих сайтов. Кука токена CSRF читается интерфейсом,
+# поэтому HttpOnly у неё нет, а защищает её та же политика SameSite
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+
+# Браузер приходит к Django через один прокси: Vite в окружении разработки и Caddy в production. Ограничитель попыток берёт
+# адрес клиента из последнего значения X-Forwarded-For, которое дописал этот прокси, а значения от клиента пропускает.
+# Порт 8000 окружения разработки открыт только на 127.0.0.1: запрос мимо прокси может подставить свой адрес лишь с этой
+# же машины. В production порт API наружу не открыт
+NINJA_NUM_PROXIES = 1
+
+# Вне режима отладки куки уходят только по HTTPS, а браузер запоминает, что сайт открывается только по HTTPS.
+# Адрес http://localhost браузеры считают безопасным, поэтому вход работает и в локальном production-профиле
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = read_integer("DJANGO_SECURE_HSTS_SECONDS", default=31536000, minimum=0)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_SSL_REDIRECT = read_flag("DJANGO_SECURE_SSL_REDIRECT", default=True)
+    # HTTPS принимает обратный прокси и сообщает об этом заголовком. Caddy ставит заголовок сам и значение клиента не передаёт.
+    # Проверка здоровья контейнера идёт по HTTP внутри сети
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_REDIRECT_EXEMPT = [r"^api/health$"]
+    # Счётчики ограничителя попыток должны быть общими для всех воркеров Gunicorn, иначе каждый считал бы свою квоту.
+    # Кэш лежит в таблице базы, её создаёт createcachetable в serve.sh. В разработке один процесс runserver, и хватает памяти
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "planner_cache",
+        },
+    }
+
+# Предзагрузка HSTS требует заявки на свой домен в список браузеров, а у учебного проекта домена нет
+SILENCED_SYSTEM_CHECKS = ["security.W021"]
+
 MIDDLEWARE = [
+    # Номер запроса выдаётся раньше всех: его получают и ответы, которые остальные промежуточные слои отдают сами
+    "finance_planner.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -111,6 +171,10 @@ DATABASES = {
     },
 }
 
+# Вне режима отладки заглушки вместо секретов недопустимы: с ними API запустился бы и выглядел рабочим
+if not DEBUG and PLACEHOLDER_SECRET in {SECRET_KEY, DATABASES["default"]["PASSWORD"]}:
+    raise ImproperlyConfigured(f"Замените {PLACEHOLDER_SECRET} в DJANGO_SECRET_KEY и POSTGRES_PASSWORD своими секретами")
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
@@ -124,6 +188,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+# Сюда collectstatic собирает стили и скрипты админки для production-профиля, а отдаёт их Caddy из общего тома
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -132,9 +198,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "formatters": {
+        "request_id": {
+            "()": "finance_planner.middleware.RequestIdFormatter",
+        },
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
+            "formatter": "request_id",
         },
     },
     "loggers": {

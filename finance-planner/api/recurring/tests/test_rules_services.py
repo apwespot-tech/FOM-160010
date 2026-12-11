@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, UTC
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
@@ -7,6 +7,10 @@ from django.core.management import call_command
 from django.db import IntegrityError
 import pytest
 
+from currencies import cbr_client
+from currencies.models import DailyRatesCheck
+from currencies.services import load_missing_rates
+from currencies.tests.factories import answer_like_the_bank, make_rate
 from ledger.models import Account, Category, Operation, RecurringRule
 from ledger.tests.factories import make_account
 from recurring import services
@@ -17,6 +21,11 @@ from users.models import User
 pytestmark = pytest.mark.django_db
 
 NOVEMBER_21 = date(2026, 11, 21)
+SATURDAY = date(2026, 12, 5)
+# 16:00 пятницы в Москве: Банк России уже установил курсы на субботу
+FRIDAY_AFTERNOON = datetime(2026, 12, 4, 13, 0, tzinfo=UTC)
+# 00:30 субботы в Екатеринбурге
+SATURDAY_MIDNIGHT_IN_YEKATERINBURG = datetime(2026, 12, 4, 19, 30, tzinfo=UTC)
 MARCH_1_2028 = date(2028, 3, 1)
 
 
@@ -243,3 +252,56 @@ def test_apply_command_reports_the_run(card_account: Account, housing: Category)
         call_command("apply_recurring_rules", stdout=output)
 
     assert "Проверено правил: 1, создано операций: 1, с ошибкой: 0" in output.getvalue()
+
+
+def test_rule_on_foreign_account_fixes_the_rate_of_its_plan_date(user: User, housing: Category) -> None:
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
+    make_rate("USD", date(2026, 10, 31), "80.0000")
+    make_rate("USD", date(2026, 11, 7), "82.0000")
+    rule = make_rule(dollar_account, housing, amount=Decimal("100.00"), next_date=date(2026, 11, 5))
+
+    with frozen_at(at_noon(NOVEMBER_21)):
+        apply_due_rules()
+
+    operation = Operation.objects.select_related("exchange_rate").get(recurring_rule=rule)
+
+    # Плановая дата 5 ноября, поэтому берётся курс 31 октября, а не более поздний курс 7 ноября
+    assert operation.exchange_rate.date == date(2026, 10, 31)
+    assert operation.amount_rub == Decimal("8000.00")
+
+
+def test_rule_without_rate_waits_for_the_next_run(user: User, housing: Category) -> None:
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
+    rule = make_rule(dollar_account, housing, next_date=date(2026, 11, 5))
+    logger = mock.Mock()
+
+    with frozen_at(at_noon(NOVEMBER_21)), mock.patch.object(services, "logger", logger):
+        result = apply_due_rules()
+
+    rule.refresh_from_db()
+
+    # Курса ещё нет: это ожидаемый отказ, и в журнал идёт одна строка без трассировки
+    assert result.failed_count == 1
+    assert rule.next_date == date(2026, 11, 5)
+    assert not Operation.objects.filter(recurring_rule=rule).exists()
+    assert logger.warning.call_args.args[1:] == (rule.id, "Курса валюты счёта на плановую дату нет")
+    logger.exception.assert_not_called()
+
+
+def test_rule_after_midnight_gets_the_rate_set_the_day_before(user: User, housing: Category) -> None:
+    # В пятницу днём банк установил курс на субботу, часовая проверка его загрузила, и сразу после полуночи в Екатеринбурге
+    # операция правила за субботу фиксирует субботний курс, а не пятничный
+    dollar_account = Account.objects.create(user=user, name="Доллары", kind="cash", currency="USD")
+    rule = make_rule(dollar_account, housing, next_date=SATURDAY)
+    DailyRatesCheck.objects.create(date=date(2026, 12, 3))
+
+    with mock.patch.object(cbr_client, "fetch_daily_rates", side_effect=answer_like_the_bank):
+        load_missing_rates(now=FRIDAY_AFTERNOON)
+
+    with frozen_at(SATURDAY_MIDNIGHT_IN_YEKATERINBURG):
+        apply_due_rules()
+
+    operation = Operation.objects.select_related("exchange_rate").get(recurring_rule=rule)
+
+    assert operation.date == SATURDAY
+    assert operation.exchange_rate.date == SATURDAY
