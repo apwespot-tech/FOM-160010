@@ -4,22 +4,6 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { impressions, categories } from '../data/impressions'
 
-function getWordForm(
-  count: number,
-  one: string,
-  few: string,
-  many: string
-): string {
-  const lastTwoDigits = count % 100
-  const lastDigit = count % 10
-
-  if (lastTwoDigits >= 11 && lastTwoDigits <= 14) return many
-  if (lastDigit === 1) return one
-  if (lastDigit >= 2 && lastDigit <= 4) return few
-
-  return many
-}
-
 const route = useRoute()
 const router = useRouter()
 
@@ -137,43 +121,7 @@ function deleteImpression() {
 </script>
 
 <template>
-  <div class="app">
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-symbol">✳</span>
-        <span>Коллекционер<br />впечатлений</span>
-      </div>
-
-      <nav class="navigation">
-        <a class="nav-item active" href="#" @click.prevent="goBack">
-          <span>⌂</span> Главная
-        </a>
-        <a class="nav-item" href="#">
-          <span>♡</span> Избранное
-        </a>
-        <a class="nav-item" href="#">
-          <span>▥</span> Статистика
-        </a>
-        <a class="nav-item" href="#">
-          <span>⚙</span> Настройки
-        </a>
-      </nav>
-
-      <div class="sidebar-collection">
-        <div class="collection-image"></div>
-        <p>Собрано</p>
-        <strong>{{ impressions.length }}</strong>
-        <span>{{ getWordForm(impressions.length, 'впечатление', 'впечатления', 'впечатлений') }}</span>
-      </div>
-
-      <div class="profile">
-        <div class="avatar">D</div>
-        <span>Мой профиль</span>
-        <span class="profile-arrow">⌄</span>
-      </div>
-    </aside>
-
-    <main class="main-content detail-content">
+  <div>
       <template v-if="impression">
         <header class="topbar detail-topbar">
           <button class="back-button" @click="goBack">
@@ -344,6 +292,5 @@ function deleteImpression() {
           Вернуться к коллекции
         </button>
       </section>
-    </main>
   </div>
 </template>

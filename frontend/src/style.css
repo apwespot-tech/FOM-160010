@@ -202,6 +202,10 @@ button {
 }
 
 .add-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: #222126;
   color: white;
   border: none;
@@ -371,6 +375,7 @@ button {
   min-width: 0;
   isolation: isolate;
   transition: transform 0.25s ease;
+  cursor: pointer; 
 }
 
 .impression-card::before {
@@ -1008,9 +1013,7 @@ button {
 .detail-not-found .add-button { 
   margin-top: 20px; 
 }
-.impression-card { 
-  cursor: pointer; 
-}
+
 .impression-card.no-image { 
   background: linear-gradient(135deg, #d9cedd, #b9aabe); 
 }
@@ -1146,16 +1149,11 @@ button {
   line-height: 1.6;
 }
 @media (max-width: 900px) {
-  .statistics-overview {
+  .statistics-overview,
+  .statistics-content,
+  .settings-page {
     grid-template-columns: 1fr;
   }
-
-  .statistics-content {
-    grid-template-columns: 1fr;
-  }
-}
-.favorites-collection {
-  margin-top: 38px;
 }
 
 /* Settings page */
@@ -1273,12 +1271,6 @@ button {
   color: #8f3636;
 }
 
-@media (max-width: 900px) {
-  .settings-page {
-    grid-template-columns: 1fr;
-  }
-}
-
 
 /* Единый стиль SVG-иконок */
 .nav-item > svg,
@@ -1289,11 +1281,6 @@ button {
   display: block;
   flex-shrink: 0;
   color: #79638e;
-}
-
-/* Навигация */
-.nav-item {
-  gap: 15px;
 }
 
 .nav-item > svg {
@@ -1313,13 +1300,6 @@ button {
 }
 
 /* Кнопка добавления */
-.add-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-}
 
 .add-button > svg {
   width: 17px;

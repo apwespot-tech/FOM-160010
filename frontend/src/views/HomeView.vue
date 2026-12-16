@@ -1,52 +1,15 @@
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { impressions, categories } from '../data/impressions'
 import AppIcon from '../components/AppIcon.vue'
-
-function getWordForm(
-  count: number,
-  one: string,
-  few: string,
-  many: string
-): string {
-  const lastTwoDigits = count % 100
-  const lastDigit = count % 10
-
-  if (lastTwoDigits >= 11 && lastTwoDigits <= 14) return many
-  if (lastDigit === 1) return one
-  if (lastDigit >= 2 && lastDigit <= 4) return few
-
-  return many
-}
+import { getWordForm } from '../utils/wordForms'
 
 const router = useRouter()
-const profileName = ref(localStorage.getItem('profile-name') || 'Мой профиль')
-const profileSaveStatus = ref<'idle' | 'saving' | 'saved'>('idle')
-
-let profileSaveTimeout: ReturnType<typeof setTimeout> | null = null
-
-watch(profileName, (newName) => {
-  profileSaveStatus.value = 'saving'
-
-  if (profileSaveTimeout) {
-    clearTimeout(profileSaveTimeout)
-  }
-
-  profileSaveTimeout = setTimeout(() => {
-    const savedName = newName.trim() || 'Мой профиль'
-
-    profileName.value = savedName
-    localStorage.setItem('profile-name', savedName)
-
-    profileSaveStatus.value = 'saved'
-  }, 1500)
-})
 
 const activeCategory = ref('Все')
 const searchQuery = ref('')
-const activePage = ref<'home' | 'favorites' | 'stats' | 'settings'>('home')
 const isFormOpen = ref(false)
 const selectedImage = ref('')
 
@@ -80,9 +43,10 @@ function addImpression() {
       month: 'short',
       year: 'numeric',
     }),
-    image: selectedImage.value || null,
+    image: selectedImage.value,
     size: 'large',
     description: newImpression.value.description.trim(),
+    isFavorite: false,
   })
 
   newImpression.value = {
@@ -99,10 +63,6 @@ function addImpression() {
 
 const filteredImpressions = computed(() => {
   return impressions.value.filter((item) => {
-    const matchesPage = 
-    activePage.value === 'home' ||
-    (activePage.value === 'favorites' && item.isFavorite)
-
     const matchesCategory =
       activeCategory.value === 'Все' ||
       item.category === activeCategory.value
@@ -111,27 +71,12 @@ const filteredImpressions = computed(() => {
       .toLowerCase()
       .includes(searchQuery.value.toLowerCase())
 
-    return matchesPage && matchesCategory && matchesSearch
+    return matchesCategory && matchesSearch
   })
 })
 
 const favoriteCount = computed(() => {
   return impressions.value.filter(item => item.isFavorite).length
-})
-
-const categoryStats = computed(() => {
-  return categories
-    .slice(1)
-    .map(category => ({
-      name: category,
-      count: impressions.value.filter(item => item.category === category).length,
-    }))
-    .filter(category => category.count > 0)
-    .sort((a, b) => b.count - a.count)
-})
-
-const mostPopularCategory = computed(() => {
-  return categoryStats.value[0] ?? null
 })
 
 function openImpression(id: number) {
@@ -145,84 +90,11 @@ function toggleFavorite(id: number) {
     impression.isFavorite = !impression.isFavorite
   }
 }
-function clearCollection() {
-  const confirmed = window.confirm(
-    'Ты действительно хочешь удалить все впечатления? Это действие нельзя отменить.'
-  )
-
-  if (!confirmed) return
-
-  impressions.value = []
-  activeCategory.value = 'Все'
-  activePage.value = 'home'
-}
 </script>
 
+
 <template>
-  <div class="app">
-    <aside class="sidebar">
-      <div class="brand">
-        <span class="brand-symbol">✳</span>
-        <span>Коллекционер<br />впечатлений</span>
-      </div>
-
-      <nav class="navigation">
-        <a
-            class="nav-item"
-            :class="{ active: activePage === 'home' }"
-            href="#"
-            @click.prevent="activePage = 'home'"
-        >
-            <AppIcon name="home" />
-            Главная
-        </a>
-
-        <a
-            class="nav-item"
-            :class="{ active: activePage === 'favorites' }"
-            href="#"
-            @click.prevent="activePage = 'favorites'"
-        >
-            <AppIcon name="heart" />
-            Избранное
-        </a>
-
-        <a
-            class="nav-item"
-            :class="{ active: activePage === 'stats' }"
-            href="#"
-            @click.prevent="activePage = 'stats'"
-        >
-            <AppIcon name="chart" />
-            Статистика
-        </a>
-
-        <a
-            class="nav-item"
-            :class="{ active: activePage === 'settings' }"
-            href="#"
-            @click.prevent="activePage = 'settings'"
-        >
-            <AppIcon name="settings" />
-            Настройки
-        </a>
-        </nav>
-
-      <div class="sidebar-collection">
-        <div class="collection-image"></div>
-        <p>Собрано</p>
-        <strong>{{ impressions.length }}</strong>
-        <span>{{ getWordForm(impressions.length, 'впечатление', 'впечатления', 'впечатлений') }}</span>
-      </div>
-
-      <div class="profile">
-        <div class="avatar">D</div>
-        <span>{{ profileName || 'Мой профиль' }}</span>
-        <span class="profile-arrow">⌄</span>
-      </div>
-    </aside>
-
-    <main class="main-content">
+  <div class="home-view">
       <header class="topbar">
         <div class="search">
           <AppIcon name="search" :size="21" />
@@ -233,62 +105,22 @@ function clearCollection() {
           Добавить
         </button>
       </header>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">ТВОЯ КОЛЛЕКЦИЯ МОМЕНТОВ</p>
+          <h1>Собирай<br />моменты.</h1>
+          <p class="intro-description">
+            Путешествия, книги, люди, места —<br />
+            всё, что делает жизнь особенной.
+          </p>
+        </div>
 
-      
-<section class="intro">
-  <div>
-    <p class="eyebrow">
-      {{ activePage === 'home'
-        ? 'ТВОЯ КОЛЛЕКЦИЯ МОМЕНТОВ'
-        : activePage === 'favorites'
-          ? 'САМОЕ ДОРОГОЕ'
-          : activePage === 'stats'
-            ? 'ТВОЯ КОЛЛЕКЦИЯ В ЦИФРАХ'
-            : 'ТВОЁ ПРОСТРАНСТВО'
-      }}
-    </p>
+        <div class="intro-decoration">
+          <span>Моменты,<br />которые остаются.</span>
+        </div>
+      </section>
 
-    <h1 v-if="activePage === 'home'">Собирай<br />моменты.</h1>
-    <h1 v-else-if="activePage === 'favorites'">Особенные<br />моменты.</h1>
-    <h1 v-else-if="activePage === 'stats'">Твоя история<br />в цифрах.</h1>
-    <h1 v-else>Всё на своих<br />местах.</h1>
-
-    <p class="intro-description" v-if="activePage === 'home'">
-      Путешествия, книги, люди, места —<br />
-      всё, что делает жизнь особенной.
-    </p>
-
-    <p class="intro-description" v-else-if="activePage === 'favorites'">
-      Всё, к чему хочется возвращаться.
-    </p>
-
-    <p class="intro-description" v-else-if="activePage === 'stats'">
-      Посмотри, как растёт и меняется твоя коллекция.
-    </p>
-
-    <p class="intro-description" v-else>
-      Настрой профиль и управляй своей коллекцией впечатлений.
-    </p>
-  </div>
-
-  <div class="intro-decoration">
-    <span v-if="activePage === 'home'">
-      Моменты,<br />которые остаются.
-    </span>
-    <span v-else-if="activePage === 'favorites'">
-      То, что хочется<br />сохранить.
-    </span>
-    <span v-else-if="activePage === 'stats'">
-      Каждая история<br />имеет значение.
-    </span>
-    <span v-else>
-      Твоя коллекция.<br />Твои правила.
-    </span>
-  </div>
-</section>
-
-
-      <section v-if="activePage === 'home'" class="stats">
+      <section class="stats">
         <div class="stat-card">
             <AppIcon name="collection" :size="25" />
             <div>
@@ -312,7 +144,7 @@ function clearCollection() {
         </div>
     </section>
 
-      <section v-if="activePage === 'home' || activePage === 'favorites'" class="collection">
+      <section class="collection">
         <div class="collection-heading">
           <div class="category-list">
             <button
@@ -368,155 +200,6 @@ function clearCollection() {
           </div>
         </div>
       </section>
-      <section v-else-if="activePage === 'stats'" class="statistics-page">
-
-<div class="statistics-overview">
-  <div class="statistics-card">
-    <AppIcon name="collection" :size="25" />
-    <div class="statistics-card-info">
-      <strong>{{ impressions.length }}</strong>
-      <span>Всего впечатлений</span>
-    </div>
-  </div>
-
-  <div class="statistics-card">
-    <AppIcon name="heart" :size="25" />
-    <div class="statistics-card-info">
-      <strong>{{ favoriteCount }}</strong>
-      <span>В избранном</span>
-    </div>
-  </div>
-
-  <div class="statistics-card">
-    <AppIcon name="categories" :size="25" />
-    <div class="statistics-card-info">
-      <strong>{{ categoryStats.length }}</strong>
-      <span>Активных категорий</span>
-    </div>
-  </div>
-</div>
-
-  <div class="statistics-content">
-    <div class="statistics-panel">
-      <p class="eyebrow">РАСПРЕДЕЛЕНИЕ</p>
-      <h3>Впечатления по категориям</h3>
-
-      <div v-if="categoryStats.length" class="category-stat-list">
-        <div
-          v-for="category in categoryStats"
-          :key="category.name"
-          class="category-stat-item"
-        >
-          <div class="category-stat-info">
-            <span>{{ category.name }}</span>
-            <strong>{{ category.count }}</strong>
-          </div>
-
-          <div class="category-stat-track">
-            <div
-              class="category-stat-fill"
-              :style="{
-                width: `${(category.count / impressions.length) * 100}%`
-              }"
-            ></div>
-          </div>
-        </div>
-      </div>
-
-      <p v-else class="statistics-empty">
-        Здесь появится распределение, когда ты добавишь впечатления.
-      </p>
-    </div>
-
-    <div class="statistics-panel popular-category">
-      <p class="eyebrow">ТВОЙ ФАВОРИТ</p>
-      <h3>Самая популярная категория</h3>
-
-      <template v-if="mostPopularCategory">
-        <strong class="popular-category-name">
-          {{ mostPopularCategory.name }}
-        </strong>
-        <p>
-          Здесь собрано
-          {{ mostPopularCategory.count }}
-          {{ getWordForm(mostPopularCategory.count, 'впечатление', 'впечатления', 'впечатлений') }}
-        </p>
-      </template>
-
-      <p v-else class="statistics-empty">
-        Пока недостаточно данных для статистики.
-      </p>
-    </div>
-  </div>
-</section>
-
-<section v-else class="settings-page">
-  <div class="settings-panel">
-    <p class="eyebrow">ТВОЙ ПРОФИЛЬ</p>
-    <h3>Как тебя называть?</h3>
-    <p class="settings-description">
-      Это имя будет отображаться в твоём профиле.
-    </p>
-
-    <label class="form-label">
-      Имя профиля
-      <input
-        v-model="profileName"
-        type="text"
-        placeholder="Например, Даша"
-        maxlength="40"
-      />
-      <p v-if="profileSaveStatus === 'saving'" class="settings-saved">
-        Сохранение...
-      </p>
-      <p v-else-if="profileSaveStatus === 'saved'" class="settings-saved">
-        <span>✓</span> Изменения сохранены
-      </p>
-    </label>
-  </div>
-
-  <div class="settings-panel">
-  <p class="eyebrow">УПРАВЛЕНИЕ</p>
-  <h3>Моя коллекция</h3>
-
-  <div class="settings-collection-stats">
-    <div>
-      <strong>{{ impressions.length }}</strong>
-      <span>Впечатлений</span>
-    </div>
-
-    <div>
-      <strong>{{ favoriteCount }}</strong>
-      <span>В избранном</span>
-    </div>
-
-    <div>
-      <strong>{{ categoryStats.length }}</strong>
-      <span>{{ getWordForm(categoryStats.length, 'категория', 'категории', 'категорий') }}</span>
-    </div>
-  </div>
-
-  <button
-    class="settings-link"
-    type="button"
-    @click="activePage = 'home'"
-  >
-    Перейти к коллекции <span>↗</span>
-  </button>
-  <div class="settings-danger-zone">
-  <p class="eyebrow">УПРАВЛЕНИЕ КОЛЛЕКЦИЕЙ</p>
-
-  <button
-    class="settings-delete-button"
-    type="button"
-    @click="clearCollection"
-  >
-    Удалить все впечатления
-  </button>
-</div>
-</div>
-</section>
-
       <footer class="footer">
         <span>КОЛЛЕКЦИОНЕР ВПЕЧАТЛЕНИЙ</span>
         <span>Твоя история — в твоих моментах.</span>
@@ -579,6 +262,5 @@ function clearCollection() {
           </div>
         </form>
       </div>
-    </main>
   </div>
 </template>
