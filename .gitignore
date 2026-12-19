@@ -1,0 +1,76 @@
+# ============================================================================
+# Secrets and local configuration — NEVER commit
+# ============================================================================
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Private keys, certificates, tokens, credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+secrets/
+.secrets/
+credentials*.json
+service-account*.json
+.netrc
+.npmrc
+
+# ============================================================================
+# Databases, dumps and local data — NEVER commit
+# ============================================================================
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql
+*.bak
+pgdata/
+postgres-data/
+
+# ============================================================================
+# Dependencies, virtual environments and build artifacts
+# ============================================================================
+node_modules/
+api/vendor/
+vendor/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+front/dist/
+web/dist/
+front/.vite/
+.vite/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# ============================================================================
+# IDE, editors and OS files
+# ============================================================================
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
