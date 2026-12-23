@@ -50,3 +50,7 @@ web/dist/
 # Virtual environment
 venv/
 .venv/
+
+# Загруженные обложки
+backend/app/static/covers/*
+!backend/app/static/covers/.gitkeep

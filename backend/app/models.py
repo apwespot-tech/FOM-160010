@@ -51,3 +51,15 @@ class BookRequest(Base):
     
     book = relationship("Book", back_populates="requests")
     requester = relationship("User", back_populates="requests")
+
+class Message(Base):
+    __tablename__ = "messages"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    request_id = Column(Integer, ForeignKey("book_requests.id"), nullable=False)
+    sender_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    request = relationship("BookRequest", backref="messages")
+    sender = relationship("User")
