@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { impressions, categories } from '../data/impressions'
+import { impressions, categories, loadImpressions } from '../data/impressions'
+import { deleteImpression as deleteImpressionFromApi } from '../api/impressions'
 import { profileName } from '../data/profile'
 import { getWordForm } from '../utils/wordForms'
 
@@ -40,15 +41,27 @@ const categoryCount = computed(() => {
     ).length
 })
 
-function clearCollection() {
+async function clearCollection() {
   const confirmed = window.confirm(
     'Ты действительно хочешь удалить все впечатления? Это действие нельзя отменить.'
   )
 
   if (!confirmed) return
 
-  impressions.value = []
-  router.push({ name: 'home' })
+  try {
+    const ids = impressions.value.map(item => item.id)
+
+    await Promise.all(
+      ids.map(id => deleteImpressionFromApi(id))
+    )
+
+    await loadImpressions()
+
+    router.push({ name: 'home' })
+  } catch (error) {
+    console.error('Не удалось очистить коллекцию:', error)
+    alert('Не удалось удалить все впечатления. Попробуй ещё раз.')
+  }
 }
 </script>
 

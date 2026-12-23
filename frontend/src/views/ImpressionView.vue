@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { impressions, categories } from '../data/impressions'
+import { impressions, categories, loadImpressions } from '../data/impressions'
+import { getCategories, updateImpression, deleteImpression as deleteImpressionFromApi } from '../api/impressions'
 
 const route = useRoute()
 const router = useRouter()
@@ -80,30 +81,41 @@ function handleEditImage(event: Event) {
   }
 }
 
-function saveChanges() {
+
+async function saveChanges() {
   if (!impression.value || !editForm.value.title.trim()) return
 
-  if (editedImage.value.startsWith('blob:') &&
-      impression.value.image?.startsWith('blob:')) {
-    URL.revokeObjectURL(impression.value.image)
+  try {
+    const apiCategories = await getCategories()
+
+    const selectedCategory = apiCategories.find(
+      (category) => category.name === editForm.value.category
+    )
+
+    if (!selectedCategory) {
+      throw new Error('Категория не найдена')
+    }
+
+    await updateImpression(impression.value.id, {
+      title: editForm.value.title.trim(),
+      description: editForm.value.description.trim(),
+      date: editForm.value.date,
+      image: impression.value.image,
+      size: impression.value.size,
+      is_favorite: impression.value.isFavorite,
+      category_id: selectedCategory.id,
+    })
+
+    await loadImpressions()
+
+    isEditMode.value = false
+  } catch (error) {
+    console.error('Не удалось сохранить изменения:', error)
+    alert('Не удалось сохранить изменения. Попробуй ещё раз.')
   }
-
-  impression.value.title = editForm.value.title.trim()
-  impression.value.category = editForm.value.category
-  impression.value.date = new Date(
-    `${editForm.value.date}T12:00:00`
-  ).toLocaleDateString('ru-RU', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-  impression.value.description = editForm.value.description.trim()
-  impression.value.image = editedImage.value || null
-
-  isEditMode.value = false
 }
 
-function deleteImpression() {
+async function deleteImpression() {
   if (!impression.value) return
 
   const confirmed = window.confirm(
@@ -112,12 +124,16 @@ function deleteImpression() {
 
   if (!confirmed) return
 
-  impressions.value = impressions.value.filter(
-    (item) => item.id !== impression.value?.id
-  )
-
-  router.push('/')
+  try {
+    await deleteImpressionFromApi(impression.value.id)
+    await loadImpressions()
+    router.push('/')
+  } catch (error) {
+    console.error('Не удалось удалить впечатление:', error)
+    alert('Не удалось удалить впечатление. Попробуй ещё раз.')
+  }
 }
+
 </script>
 
 <template>

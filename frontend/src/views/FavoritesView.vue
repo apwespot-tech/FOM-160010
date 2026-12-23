@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { impressions, categories } from '../data/impressions'
+import { impressions, categories, loadImpressions } from '../data/impressions'
+import { getCategories, updateImpression } from '../api/impressions'
 import AppIcon from '../components/AppIcon.vue'
 import { getWordForm } from '../utils/wordForms'
 
@@ -29,11 +30,50 @@ function openImpression(id: number) {
   router.push({ name: 'impression', params: { id } })
 }
 
-function toggleFavorite(id: number) {
+async function toggleFavorite(id: number) {
   const impression = impressions.value.find(item => item.id === id)
 
-  if (impression) {
-    impression.isFavorite = !impression.isFavorite
+  if (!impression) return
+
+  try {
+    const apiCategories = await getCategories()
+
+    const selectedCategory = apiCategories.find(
+      category => category.name === impression.category
+    )
+
+    if (!selectedCategory) {
+      throw new Error('Категория не найдена')
+    }
+
+    const months = [
+      'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+      'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+    ]
+
+    const dateParts = impression.date.match(/^(\d{1,2}) ([а-яё]+) (\d{4})$/i)
+
+    if (!dateParts) {
+      throw new Error('Не удалось распознать дату')
+    }
+
+    const [, day, month, year] = dateParts
+    const monthNumber = months.indexOf(month.toLowerCase()) + 1
+
+    await updateImpression(id, {
+      title: impression.title,
+      description: impression.description,
+      date: `${year}-${String(monthNumber).padStart(2, '0')}-${day.padStart(2, '0')}`,
+      image: impression.image,
+      size: impression.size,
+      is_favorite: !impression.isFavorite,
+      category_id: selectedCategory.id,
+    })
+
+    await loadImpressions()
+  } catch (error) {
+    console.error('Не удалось обновить избранное:', error)
+    alert('Не удалось обновить избранное.')
   }
 }
 </script>

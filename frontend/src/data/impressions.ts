@@ -1,5 +1,9 @@
-
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
+import {
+  getCategories,
+  getImpressions,
+  type ApiImpression,
+} from '../api/impressions'
 
 export interface Impression {
   id: number
@@ -22,88 +26,46 @@ export const categories = [
   'Другое',
 ]
 
-const defaultImpressions: Impression[] = [
-  {
-    id: 1,
-    title: 'Санторини — навсегда в сердце',
-    category: 'Путешествия',
-    date: '12 июн 2026',
-    image: 'https://images.unsplash.com/photo-1533105079780-92b9be482077?w=1000',
-    size: 'large',
-    description: '',
-    isFavorite: false
-  },
-  {
-    id: 2,
-    title: '«Нормальные люди»',
-    category: 'Книги',
-    date: '8 июн 2026',
-    image: 'https://images.unsplash.com/photo-1519682337058-a94d519337bc?w=700',
-    size: 'small',
-    description: '',
-    isFavorite: false
-  },
-  {
-    id: 3,
-    title: 'Концерт, который запомнится',
-    category: 'События',
-    date: '3 июн 2026',
-    image: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=900',
-    size: 'medium',
-    description: '',
-    isFavorite: false
-  },
-  {
-    id: 4,
-    title: 'Прогулка по городу',
-    category: 'Города',
-    date: '28 мая 2026',
-    image: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?w=700',
-    size: 'small',
-    description: '',
-    isFavorite: false
-  },
-  {
-    id: 5,
-    title: 'Выходные за городом',
-    category: 'Путешествия',
-    date: '19 мая 2026',
-    image: 'https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=700',
-    size: 'small',
-    description: '',
-    isFavorite: false
-  },
-]
+export const impressions = ref<Impression[]>([])
 
-const STORAGE_KEY = 'impressions-collection'
+function formatDate(date: string): string {
+  const [year, month, day] = date.split('-')
 
-function loadImpressions(): Impression[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
+  const months = [
+    'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+    'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+  ]
 
-    if (saved !== null) {
-      return JSON.parse(saved) as Impression[]
-    }
-  } catch (error) {
-    console.error('Не удалось загрузить впечатления:', error)
-  }
-
-  return defaultImpressions
+  return `${Number(day)} ${months[Number(month) - 1]} ${year}`
 }
 
-export const impressions = ref<Impression[]>(loadImpressions())
+function mapImpression(
+  item: ApiImpression,
+  categoryNames: Map<number, string>
+): Impression {
+  return {
+    id: item.id,
+    title: item.title,
+    category: categoryNames.get(item.category_id) ?? 'Другое',
+    date: formatDate(item.date),
+    image: item.image,
+    size: item.size,
+    description: item.description,
+    isFavorite: item.is_favorite,
+  }
+}
 
-watch(
-  impressions,
-  (newImpressions) => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(newImpressions)
-      )
-    } catch (error) {
-      console.error('Не удалось сохранить впечатления:', error)
-    }
-  },
-  { deep: true }
-)
+export async function loadImpressions(): Promise<void> {
+  const [apiCategories, apiImpressions] = await Promise.all([
+    getCategories(),
+    getImpressions(),
+  ])
+
+  const categoryNames = new Map(
+    apiCategories.map((category) => [category.id, category.name])
+  )
+
+  impressions.value = apiImpressions.map((item) =>
+    mapImpression(item, categoryNames)
+  )
+}

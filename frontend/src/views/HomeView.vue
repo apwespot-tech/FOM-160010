@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { impressions, categories } from '../data/impressions'
+import { impressions, categories, loadImpressions } from '../data/impressions'
+import { createImpression, getCategories, updateImpression } from '../api/impressions'
 import AppIcon from '../components/AppIcon.vue'
 import { getWordForm } from '../utils/wordForms'
 
@@ -31,35 +32,49 @@ function handleImageChange(event: Event) {
   }
 }
 
-function addImpression() {
+
+async function addImpression() {
   if (!newImpression.value.title.trim()) return
 
-  impressions.value.unshift({
-    id: Date.now(),
-    title: newImpression.value.title.trim(),
-    category: newImpression.value.category,
-    date: new Date(newImpression.value.date).toLocaleDateString('ru-RU', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }),
-    image: selectedImage.value,
-    size: 'large',
-    description: newImpression.value.description.trim(),
-    isFavorite: false,
-  })
+  try {
+    const apiCategories = await getCategories()
 
-  newImpression.value = {
-    title: '',
-    category: 'Путешествия',
-    date: new Date().toISOString().slice(0, 10),
-    description: '',
+    const selectedCategory = apiCategories.find(
+      (category) => category.name === newImpression.value.category
+    )
+
+    if (!selectedCategory) {
+      throw new Error('Категория не найдена')
+    }
+
+    await createImpression({
+      title: newImpression.value.title.trim(),
+      description: newImpression.value.description.trim(),
+      date: newImpression.value.date,
+      image: null,
+      size: 'large',
+      is_favorite: false,
+      category_id: selectedCategory.id,
+    })
+
+    await loadImpressions()
+
+    newImpression.value = {
+      title: '',
+      category: 'Путешествия',
+      date: new Date().toISOString().slice(0, 10),
+      description: '',
+    }
+
+    selectedImage.value = ''
+    isFormOpen.value = false
+    activeCategory.value = 'Все'
+  } catch (error) {
+    console.error('Не удалось сохранить впечатление:', error)
+    alert('Не удалось сохранить впечатление. Попробуй ещё раз.')
   }
-
-  selectedImage.value = ''
-  isFormOpen.value = false
-  activeCategory.value = 'Все'
 }
+
 
 const filteredImpressions = computed(() => {
   return impressions.value.filter((item) => {
@@ -83,13 +98,51 @@ function openImpression(id: number) {
   router.push({ name: 'impression', params: { id } })
 }
 
-function toggleFavorite(id: number) {
+
+async function toggleFavorite(id: number) {
   const impression = impressions.value.find(item => item.id === id)
 
-  if (impression) {
-    impression.isFavorite = !impression.isFavorite
+  if (!impression) return
+
+  try {
+    const apiCategories = await getCategories()
+
+    const selectedCategory = apiCategories.find(
+      (category) => category.name === impression.category
+    )
+
+    if (!selectedCategory) {
+      throw new Error('Категория не найдена')
+    }
+
+    await updateImpression(id, {
+      title: impression.title,
+      description: impression.description,
+      date: new Date(
+        impression.date.replace(
+          /^(\d{1,2}) ([а-яё]+) (\d{4})$/i,
+          (_, day, month, year) => {
+            const months = [
+              'янв', 'фев', 'мар', 'апр', 'май', 'июн',
+              'июл', 'авг', 'сен', 'окт', 'ноя', 'дек',
+            ]
+            return `${year}-${String(months.indexOf(month.toLowerCase()) + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+          }
+        )
+      ).toISOString().slice(0, 10),
+      image: impression.image,
+      size: impression.size,
+      is_favorite: !impression.isFavorite,
+      category_id: selectedCategory.id,
+    })
+
+    await loadImpressions()
+  } catch (error) {
+    console.error('Не удалось обновить избранное:', error)
+    alert('Не удалось обновить избранное.')
   }
 }
+
 </script>
 
 
