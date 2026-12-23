@@ -16,6 +16,7 @@
 
 ## 2. Структура проекта
 
+```
 FOM-160010/
 ├── backend/ # Бэкенд на FastAPI
 │ ├── app/
@@ -60,7 +61,7 @@ FOM-160010/
 │ └── tsconfig.json
 ├── docker-compose.yml # Оркестрация контейнеров
 └── README.md
-
+```
 
 ---
 
