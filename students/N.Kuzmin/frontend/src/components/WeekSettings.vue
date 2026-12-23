@@ -7,12 +7,15 @@ import type { WeekPlan } from '../types'
 import { useResource } from '../useResource'
 import BaseDialog from './BaseDialog.vue'
 import PageNotice from './PageNotice.vue'
+import CustomSelect from './CustomSelect.vue'
+import { session, setSession } from '../session'
 
 const props = defineProps<{ plan: WeekPlan }>()
 const emit = defineEmits<{ close: []; saved: [plan: WeekPlan] }>()
-const budget = ref(props.plan.budget ?? '')
+const budget = ref(props.plan.budget === null ? '' : String(Number(props.plan.budget)))
 const diet = ref(props.plan.diet)
 const excluded = ref([...props.plan.excluded_ingredient_ids])
+const householdSize = ref(session.value?.user.household_size ?? 1)
 const search = ref('')
 const saving = ref(false)
 const error = ref('')
@@ -21,16 +24,24 @@ const options = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('ru')
   return (ingredients.value ?? []).filter((ingredient) => ingredient.name.toLocaleLowerCase('ru').includes(query))
 })
+const dietOptions = Object.entries(dietLabels).map(([value, label]) => ({ value, label }))
 
 async function save() {
+  if (!Number.isInteger(Number(householdSize.value)) || Number(householdSize.value) < 1 || Number(householdSize.value) > 100) {
+    error.value = 'Размер домохозяйства должен быть от 1 до 100 человек.'
+    return
+  }
   saving.value = true
   error.value = ''
   try {
-    emit('saved', await api.setWeek(props.plan.week_start, {
+    const updated = await api.setWeek(props.plan.week_start, {
       budget: decimalInput(budget.value) || null,
       diet: diet.value,
       excluded_ingredient_ids: excluded.value,
-    }))
+      household_size: Number(householdSize.value),
+    })
+    if (session.value) setSession({ token: session.value.token, user: { ...session.value.user, household_size: Number(householdSize.value) } })
+    emit('saved', updated)
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -46,11 +57,14 @@ async function save() {
         <span>Бюджет на продукты, ₽</span>
         <input v-model="budget" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Без ограничения" :disabled="saving" />
       </label>
+      <label class="field">
+        <span>Размер домохозяйства, человек</span>
+        <input v-model.number="householdSize" type="number" min="1" max="100" step="1" required :disabled="saving" />
+        <small class="muted">Используется для расчёта питания на человека и новых блюд.</small>
+      </label>
       <div class="field">
-        <label for="week-diet">Предпочтения в питании</label>
-        <select id="week-diet" v-model="diet" :disabled="saving">
-          <option v-for="(label, value) in dietLabels" :key="value" :value="value">{{ label }}</option>
-        </select>
+        <span>Предпочтения в питании</span>
+        <CustomSelect v-model="diet" :options="dietOptions" label="Предпочтения в питании" :disabled="saving" />
       </div>
       <fieldset class="field exclusion-field" :disabled="saving">
         <legend>Исключаемые продукты</legend>

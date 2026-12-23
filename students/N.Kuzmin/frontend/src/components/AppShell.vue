@@ -53,10 +53,10 @@ async function signOut() {
         </RouterLink>
       </nav>
       <div class="account">
-        <span class="account-initial" aria-hidden="true">{{ email.charAt(0).toUpperCase() }}</span>
+        <span class="account-initial" :title="email" aria-hidden="true">{{ email.charAt(0).toUpperCase() }}</span>
         <span class="account-email" :title="email">{{ email }}</span>
         <button type="button" class="icon-button" :disabled="isSigningOut" aria-label="Выйти из аккаунта" title="Выйти" @click="signOut">
-          <LogOut :size="17" :stroke-width="1.8" />
+          <LogOut :size="17" :stroke-width="1.8" /><span>Выйти</span>
         </button>
       </div>
     </aside>

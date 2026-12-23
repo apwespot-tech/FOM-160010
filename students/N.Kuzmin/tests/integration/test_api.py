@@ -121,6 +121,126 @@ def test_registration_login_and_session_revocation(client: TestClient) -> None:
     assert client.get("/api/auth/me", headers=registration_headers).status_code == 200
 
 
+def test_household_and_cooking_preserve_purchase_history(client: TestClient) -> None:
+    _, headers = _register(client)
+    household = client.put(
+        "/api/auth/household", json={"household_size": 3}, headers=headers
+    )
+    assert household.status_code == 200, household.text
+    assert client.get("/api/auth/me", headers=headers).json()["household_size"] == 3
+    assert (
+        client.put(
+            "/api/auth/household", json={"household_size": 0}, headers=headers
+        ).status_code
+        == 422
+    )
+
+    rice = _ingredient(client, headers)
+    payload = _recipe_payload(rice, quantity="100", unit="g")
+    recipe = _create_recipe(client, headers, payload)
+    summary = client.get(f"/api/recipes/{recipe}", headers=headers).json()
+    assert Decimal(summary["ingredient_quantities"][str(rice)]) == Decimal(100)
+    _plan_recipe(client, headers, MONDAY, "lunch", recipe, 2)
+    cooked_path = f"{WEEK}/entries/{MONDAY}/lunch/cooked"
+    assert (
+        client.put(cooked_path, json={"cooked": True}, headers=headers).status_code
+        == 409
+    )
+    bought = client.put(
+        f"{WEEK}/shopping/{rice}", json={"purchased": True}, headers=headers
+    )
+    assert bought.status_code == 200, bought.text
+    _plan_recipe(client, headers, TUESDAY, "dinner", recipe, 10)
+    item = client.get(f"{WEEK}/shopping", headers=headers).json()["items"][0]
+    assert Decimal(item["purchased_quantity"]) == 1000
+    assert Decimal(item["remaining"]) == 0
+
+    # Increase the second recipe beyond the first package.
+    _plan_recipe(client, headers, TUESDAY, "dinner", recipe, 20)
+    item = client.get(f"{WEEK}/shopping", headers=headers).json()["items"][0]
+    assert item["purchased_package_count"] == 1
+    assert item["remaining_package_count"] == 1
+    assert Decimal(item["remaining"]) == 100
+
+    cooked = client.put(cooked_path, json={"cooked": True}, headers=headers)
+    assert cooked.status_code == 200, cooked.text
+    assert cooked.json()["entries"][0]["cooked"] is True
+    assert (
+        client.put(cooked_path, json={"cooked": True}, headers=headers).status_code
+        == 200
+    )
+    stock = next(
+        row
+        for row in client.get("/api/pantry", headers=headers).json()
+        if row["ingredient_id"] == rice
+    )
+    assert Decimal(stock["quantity"]) == 900
+    item = client.get(f"{WEEK}/shopping", headers=headers).json()["items"][0]
+    assert Decimal(item["remaining"]) == 100
+    assert (
+        client.delete(f"{WEEK}/entries/{MONDAY}/lunch", headers=headers).status_code
+        == 409
+    )
+    assert client.delete(f"/api/recipes/{recipe}", headers=headers).status_code == 409
+    assert (
+        client.put(
+            f"{WEEK}/shopping/{rice}", json={"purchased": False}, headers=headers
+        ).status_code
+        == 409
+    )
+    undone = client.put(cooked_path, json={"cooked": False}, headers=headers)
+    assert undone.status_code == 200, undone.text
+    stock = next(
+        row
+        for row in client.get("/api/pantry", headers=headers).json()
+        if row["ingredient_id"] == rice
+    )
+    assert Decimal(stock["quantity"]) == 1000
+
+
+def test_delete_ingredient_removes_it_from_catalog_and_stock(
+    client: TestClient,
+) -> None:
+    _, headers = _register(client)
+    rice = _ingredient(client, headers)
+    stock = client.put(
+        f"/api/pantry/{rice}",
+        json={"quantity": "350", "unit": "g"},
+        headers=headers,
+    )
+    assert stock.status_code == 200, stock.text
+
+    deleted = client.delete(f"/api/ingredients/{rice}", headers=headers)
+
+    assert deleted.status_code == 204, deleted.text
+    assert all(
+        ingredient["id"] != rice
+        for ingredient in client.get("/api/ingredients", headers=headers).json()
+    )
+    assert all(
+        item["ingredient_id"] != rice
+        for item in client.get("/api/pantry", headers=headers).json()
+    )
+    assert client.delete(f"/api/ingredients/{rice}", headers=headers).status_code == 404
+
+
+def test_delete_ingredient_is_blocked_while_a_recipe_uses_it(
+    client: TestClient,
+) -> None:
+    _, headers = _register(client)
+    rice = _ingredient(client, headers)
+    _create_recipe(client, headers, _recipe_payload(rice, title="Рисовая каша"))
+
+    deleted = client.delete(f"/api/ingredients/{rice}", headers=headers)
+
+    assert deleted.status_code == 409, deleted.text
+    assert "Рисовая каша" in deleted.json()["detail"]
+    assert any(
+        ingredient["id"] == rice
+        for ingredient in client.get("/api/ingredients", headers=headers).json()
+    )
+
+
 def test_recalculates_basket_after_servings_change(client: TestClient) -> None:
     _, headers = _register(client)
     rice = _ingredient(client, headers)
@@ -160,7 +280,10 @@ def test_recalculates_basket_after_servings_change(client: TestClient) -> None:
     assert Decimal(item["in_pantry"]) == Decimal(101)
     assert Decimal(item["to_buy"]) == Decimal(399)
     assert Decimal(basket["estimated_total"]) == Decimal("199.50")
-    assert basket["over_budget"] is False
+    assert Decimal(basket["package_total"]) == Decimal("500.00")
+    assert item["package_count"] == 1
+    assert Decimal(item["package_quantity"]) == Decimal(1000)
+    assert basket["over_budget"] is True
 
     checked = client.put(
         f"{WEEK}/shopping/{rice}", json={"purchased": True}, headers=headers
@@ -168,25 +291,45 @@ def test_recalculates_basket_after_servings_change(client: TestClient) -> None:
     assert checked.status_code == 200, checked.text
     assert checked.json()["items"][0]["purchased"] is True
     assert Decimal(checked.json()["remaining_total"]) == Decimal(0)
+    pantry_after_purchase = client.get("/api/pantry", headers=headers).json()
+    assert Decimal(
+        next(
+            row["quantity"]
+            for row in pantry_after_purchase
+            if row["ingredient_id"] == rice
+        )
+    ) == Decimal(1101)
+    assert client.post(f"{WEEK}/shopping/stock", headers=headers).status_code == 405
     _plan_recipe(client, headers, TUESDAY, "dinner", dinner, 3)
 
     basket = client.get(f"{WEEK}/shopping", headers=headers).json()
     (item,) = basket["items"]
-    assert item["purchased"] is False
-    assert Decimal(item["purchased_quantity"]) == Decimal(399)
-    assert Decimal(item["remaining"]) == Decimal(25)
+    assert item["purchased"] is True
+    assert Decimal(item["purchased_quantity"]) == Decimal(1000)
+    assert Decimal(item["remaining"]) == Decimal(0)
     assert Decimal(basket["estimated_total"]) == Decimal("212.00")
-    assert Decimal(basket["remaining_total"]) == Decimal("12.50")
+    assert Decimal(basket["package_total"]) == Decimal("500.00")
+    assert Decimal(basket["remaining_total"]) == Decimal("0.00")
     assert basket["over_budget"] is True
     plan = client.get(WEEK, headers=headers).json()
     assert plan["nutrition"]["complete"] is True
     assert Decimal(plan["nutrition"]["kcal"]) == Decimal(1575)
+    assert Decimal(plan["daily_nutrition"][MONDAY]["kcal"]) == Decimal(1350)
+    assert Decimal(plan["daily_nutrition"][TUESDAY]["kcal"]) == Decimal(225)
 
     cleared = client.put(
         f"{WEEK}/shopping/{rice}", json={"purchased": False}, headers=headers
     )
     assert cleared.status_code == 200, cleared.text
     assert Decimal(cleared.json()["items"][0]["purchased_quantity"]) == Decimal(0)
+    pantry_after_uncheck = client.get("/api/pantry", headers=headers).json()
+    assert Decimal(
+        next(
+            row["quantity"]
+            for row in pantry_after_uncheck
+            if row["ingredient_id"] == rice
+        )
+    ) == Decimal(101)
     deleted = client.delete(f"{WEEK}/entries/{TUESDAY}/dinner", headers=headers)
     assert deleted.status_code == 200, deleted.text
     assert [entry["date"] for entry in deleted.json()["entries"]] == [MONDAY]
@@ -243,6 +386,54 @@ def test_validates_units_and_filters_catalog_and_week_preferences(
         week["entries"][0]["id"]
     }
     assert {item["reason"] for item in week["violations"]} == {"diet", "ingredient"}
+
+
+def test_recipe_updates_deletes_and_exposes_card_estimates(client: TestClient) -> None:
+    _, headers = _register(client)
+    rice = _ingredient(client, headers)
+    payload = _recipe_payload(rice, title="Рисовая основа")
+    recipe_id = _create_recipe(client, headers, payload)
+
+    summaries = client.get("/api/recipes", headers=headers)
+    assert summaries.status_code == 200, summaries.text
+    summary = next(item for item in summaries.json() if item["id"] == recipe_id)
+    assert summary["ingredient_ids"] == [rice]
+    assert Decimal(summary["kcal_per_serving"]) == Decimal(450)
+    assert Decimal(summary["estimated_cost_per_serving"]) == Decimal(75)
+    by_ingredient = client.get(f"/api/recipes?ingredient={rice}", headers=headers)
+    assert [item["id"] for item in by_ingredient.json()] == [recipe_id]
+
+    updated_payload = {**payload, "title": "Рисовая основа с овощами"}
+    updated_payload["ingredients"] = [
+        {"ingredient_id": rice, "quantity": "0.4", "unit": "kg"}
+    ]
+    updated = client.put(
+        f"/api/recipes/{recipe_id}", json=updated_payload, headers=headers
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "Рисовая основа с овощами"
+
+    _plan_recipe(client, headers, MONDAY, "lunch", recipe_id, 2)
+    moved = client.post(
+        f"{WEEK}/entries/{MONDAY}/lunch/move",
+        json={"target_date": TUESDAY, "target_meal": "dinner"},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+    assert [(entry["date"], entry["meal"]) for entry in moved.json()["entries"]] == [
+        (TUESDAY, "dinner")
+    ]
+    _plan_recipe(client, headers, MONDAY, "lunch", recipe_id, 2)
+    conflict = client.post(
+        f"{WEEK}/entries/{MONDAY}/lunch/move",
+        json={"target_date": TUESDAY, "target_meal": "dinner"},
+        headers=headers,
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert len(client.get(WEEK, headers=headers).json()["entries"]) == 2
+    deleted = client.delete(f"/api/recipes/{recipe_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    assert client.get(WEEK, headers=headers).json()["entries"] == []
 
 
 def test_isolates_accounts_and_rejects_an_entire_conflicting_batch(

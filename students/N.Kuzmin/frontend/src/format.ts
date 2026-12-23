@@ -2,8 +2,9 @@ import type { BaseUnit, Diet, Meal, Unit } from './types'
 
 const numberFormatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 })
 const moneyFormatter = new Intl.NumberFormat('ru-RU', {
-  style: 'currency', currency: 'RUB', minimumFractionDigits: 0, maximumFractionDigits: 2,
+  style: 'currency', currency: 'RUB', minimumFractionDigits: 2, maximumFractionDigits: 2,
 })
+const wholeNumberFormatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 const pluralRules = new Intl.PluralRules('ru-RU')
 
 export const mealLabels: Record<Meal, string> = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин' }
@@ -13,18 +14,22 @@ export const unitLabels: Record<Unit, string> = { g: 'г', kg: 'кг', ml: 'мл
 export const inputUnits: Record<BaseUnit, Unit[]> = { g: ['g', 'kg'], ml: ['ml', 'l'], pcs: ['pcs'] }
 
 export function numberText(value: string | number): string {
-  return numberFormatter.format(Number(value))
+  return wholeNumberFormatter.format(Math.round(Number(value)))
 }
 
 export function quantityText(value: string | number, unit: Unit): string {
   const amount = Number(value)
-  if (unit === 'g' && amount >= 1000) return `${numberText(amount / 1000)} кг`
-  if (unit === 'ml' && amount >= 1000) return `${numberText(amount / 1000)} л`
-  return `${numberText(amount)} ${unitLabels[unit]}`
+  if (unit === 'g' && amount >= 1000) return `${numberFormatter.format(amount / 1000)} кг`
+  if (unit === 'ml' && amount >= 1000) return `${numberFormatter.format(amount / 1000)} л`
+  return `${numberFormatter.format(amount)} ${unitLabels[unit]}`
 }
 
 export function money(value: string | number): string {
   return moneyFormatter.format(Number(value))
+}
+
+export function approxMoney(value: string | number): string {
+  return `≈ ${wholeNumberFormatter.format(Math.round(Number(value)))} ₽`
 }
 
 export function plural(count: number, one: string, few: string, many: string): string {

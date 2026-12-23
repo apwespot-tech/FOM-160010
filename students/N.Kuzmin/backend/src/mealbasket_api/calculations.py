@@ -56,6 +56,7 @@ def planned_recipe(recipe: Recipe, servings: int) -> PlannedRecipe:
     return PlannedRecipe(
         servings=servings,
         base_servings=recipe.servings,
+        title=recipe.title,
         ingredients=[
             RecipeLine(
                 ingredient=ingredient_spec(line.ingredient),

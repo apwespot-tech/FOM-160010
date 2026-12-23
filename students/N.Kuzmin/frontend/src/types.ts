@@ -7,6 +7,7 @@ export type DecimalString = string
 export interface User {
   id: number
   email: string
+  household_size: number
 }
 
 export interface Session {
@@ -57,6 +58,10 @@ export interface RecipeInput {
 export interface RecipeSummary extends Omit<RecipeInput, 'instructions' | 'ingredients'> {
   id: number
   cover: string | null
+  kcal_per_serving: DecimalString | null
+  estimated_cost_per_serving: DecimalString | null
+  ingredient_ids: number[]
+  ingredient_quantities: Record<number, DecimalString>
 }
 
 export interface RecipeDetails extends RecipeSummary {
@@ -74,12 +79,14 @@ export interface EntryInput {
 export interface MenuEntry extends Omit<EntryInput, 'recipe_id'> {
   id: number
   recipe: RecipeSummary
+  cooked: boolean
 }
 
 export interface WeekSettingsData {
   budget: DecimalString | null
   diet: Diet
   excluded_ingredient_ids: number[]
+  household_size?: number
 }
 
 export interface Nutrition {
@@ -94,6 +101,7 @@ export interface WeekPlan extends WeekSettingsData {
   week_start: string
   entries: MenuEntry[]
   nutrition: Nutrition
+  daily_nutrition: Record<string, Nutrition>
   violations: { entry_id: number; reason: 'diet' | 'ingredient' }[]
 }
 
@@ -109,6 +117,13 @@ export interface ShoppingItem {
   remaining: DecimalString
   estimated_cost: DecimalString | null
   remaining_cost: DecimalString | null
+  package_count: number
+  package_quantity: DecimalString
+  package_cost: DecimalString | null
+  remaining_package_count: number
+  purchased_package_count: number
+  purchased_cost: DecimalString | null
+  sources: { recipe_title: string; servings: number; quantity: DecimalString }[]
 }
 
 export interface ShoppingList {
@@ -116,6 +131,8 @@ export interface ShoppingList {
   budget: DecimalString | null
   items: ShoppingItem[]
   estimated_total: DecimalString
+  package_total: DecimalString
+  purchased_total: DecimalString
   remaining_total: DecimalString
   unpriced_items: number
   over_budget: boolean

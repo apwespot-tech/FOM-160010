@@ -10,6 +10,7 @@ import type {
   Session,
   ShoppingList,
   StockInput,
+  User,
   WeekPlan,
   WeekSettingsData,
 } from './types'
@@ -84,6 +85,12 @@ export const api = {
   logout() {
     return request<void>('/auth/logout', { method: 'POST' })
   },
+  me() {
+    return request<User>('/auth/me')
+  },
+  setHousehold(household_size: number) {
+    return request<User>('/auth/household', { method: 'PUT', body: { household_size } })
+  },
   ingredients(signal?: AbortSignal) {
     return request<Ingredient[]>('/ingredients', { signal })
   },
@@ -92,6 +99,9 @@ export const api = {
   },
   setPrice(id: number, body: Pick<IngredientInput, 'price' | 'price_quantity'>) {
     return request<Ingredient>(`/ingredients/${id}`, { method: 'PATCH', body })
+  },
+  deleteIngredient(id: number) {
+    return request<void>(`/ingredients/${id}`, { method: 'DELETE' })
   },
   pantry(signal?: AbortSignal) {
     return request<PantryStock[]>('/pantry', { signal })
@@ -108,6 +118,12 @@ export const api = {
   createRecipe(body: RecipeInput) {
     return request<RecipeDetails>('/recipes', { method: 'POST', body })
   },
+  updateRecipe(id: string | number, body: RecipeInput) {
+    return request<RecipeDetails>(`/recipes/${encodeURIComponent(id)}`, { method: 'PUT', body })
+  },
+  deleteRecipe(id: string | number) {
+    return request<void>(`/recipes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
   week(start: string, signal?: AbortSignal) {
     return request<WeekPlan>(`/weeks/${start}`, { signal })
   },
@@ -121,6 +137,16 @@ export const api = {
   },
   removeEntry(start: string, date: string, meal: string) {
     return request<WeekPlan>(`/weeks/${start}/entries/${date}/${meal}`, { method: 'DELETE' })
+  },
+  moveEntry(start: string, date: string, meal: string, targetDate: string, targetMeal: string) {
+    return request<WeekPlan>(`/weeks/${start}/entries/${date}/${meal}/move`, {
+      method: 'POST', body: { target_date: targetDate, target_meal: targetMeal },
+    })
+  },
+  setCooked(start: string, date: string, meal: string, cooked: boolean) {
+    return request<WeekPlan>(`/weeks/${start}/entries/${date}/${meal}/cooked`, {
+      method: 'PUT', body: { cooked },
+    })
   },
   addEntries(start: string, entries: EntryInput[]) {
     return request<WeekPlan>(`/weeks/${start}/entries/batch`, { method: 'POST', body: { entries } })

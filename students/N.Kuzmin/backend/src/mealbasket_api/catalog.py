@@ -2,14 +2,14 @@ from collections.abc import Collection
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from mealbasket_core import Unit
+from mealbasket_core import Unit, calculate_nutrition, calculate_shopping
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from .calculations import converted_quantity
+from .calculations import converted_quantity, planned_recipe
 from .dependencies import CurrentUser, Db
-from .models import Ingredient, Recipe, RecipeIngredient
+from .models import Ingredient, MenuEntry, Recipe, RecipeIngredient
 from .schemas import (
     Diet,
     IngredientInput,
@@ -67,7 +67,7 @@ def accepted_diets(diet: Diet) -> tuple[Diet, ...]:
 
 
 def recipe_detail(recipe: Recipe) -> RecipeRead:
-    summary = RecipeSummary.model_validate(recipe)
+    summary = recipe_summary_read(recipe)
     return RecipeRead(
         **summary.model_dump(),
         instructions=recipe.instructions,
@@ -80,6 +80,30 @@ def recipe_detail(recipe: Recipe) -> RecipeRead:
             )
             for line in recipe.ingredients
         ],
+    )
+
+
+def recipe_summary_read(recipe: Recipe) -> RecipeSummary:
+    summary = RecipeSummary.model_validate(recipe)
+    planned = planned_recipe(recipe, recipe.servings)
+    nutrition = calculate_nutrition([planned])
+    shopping = calculate_shopping([planned], {}, {})
+    return summary.model_copy(
+        update={
+            "kcal_per_serving": nutrition.kcal / recipe.servings,
+            "estimated_cost_per_serving": (
+                shopping.estimated_total / recipe.servings
+                if shopping.unpriced_items == 0
+                else None
+            ),
+            "ingredient_ids": [line.ingredient_id for line in recipe.ingredients],
+            "ingredient_quantities": {
+                line.ingredient_id: converted_quantity(
+                    line.quantity, Unit(line.unit), line.ingredient
+                )
+                for line in recipe.ingredients
+            },
+        }
     )
 
 
@@ -136,6 +160,37 @@ def update_ingredient_price(
     return IngredientRead.model_validate(ingredient)
 
 
+@router.delete("/ingredients/{ingredient_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ingredient(ingredient_id: RecordId, db: Db, user: CurrentUser) -> None:
+    ingredient = db.scalar(
+        select(Ingredient).where(
+            Ingredient.owner_id == user.id, Ingredient.id == ingredient_id
+        )
+    )
+    if ingredient is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ингредиент не найден")
+    recipe_titles = db.scalars(
+        select(Recipe.title)
+        .join(RecipeIngredient, RecipeIngredient.recipe_id == Recipe.id)
+        .where(
+            Recipe.owner_id == user.id,
+            RecipeIngredient.owner_id == user.id,
+            RecipeIngredient.ingredient_id == ingredient_id,
+        )
+        .distinct()
+        .order_by(Recipe.title)
+    )
+    used_in = list(recipe_titles)
+    if used_in:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Ингредиент используется в рецептах: {', '.join(used_in)}. "
+            "Удалите его из рецептов перед удалением из каталога.",
+        )
+    db.delete(ingredient)
+    db.commit()
+
+
 @router.get("/recipes")
 def list_recipes(
     db: Db,
@@ -144,9 +199,11 @@ def list_recipes(
     meal: Meal | None = None,
     diet: Diet = Diet.ANY,
     max_minutes: Minutes | None = None,
+    ingredient: RecordId | None = None,
     exclude: Annotated[list[RecordId] | None, Query(max_length=100)] = None,
 ) -> list[RecipeSummary]:
     statement = select(Recipe).where(Recipe.owner_id == user.id)
+    statement = statement.options(recipe_ingredients)
     if q:
         statement = statement.where(
             or_(
@@ -165,12 +222,16 @@ def list_recipes(
         statement = statement.where(Recipe.diet.in_(accepted_diets(diet)))
     if max_minutes is not None:
         statement = statement.where(Recipe.minutes <= max_minutes)
+    if ingredient is not None:
+        statement = statement.where(
+            Recipe.ingredients.any(RecipeIngredient.ingredient_id == ingredient)
+        )
     if exclude:
         statement = statement.where(
             ~Recipe.ingredients.any(RecipeIngredient.ingredient_id.in_(exclude))
         )
     statement = statement.order_by(func.lower(Recipe.title), Recipe.id)
-    return [RecipeSummary.model_validate(recipe) for recipe in db.scalars(statement)]
+    return [recipe_summary_read(recipe) for recipe in db.scalars(statement)]
 
 
 @router.get("/recipes/{recipe_id}")
@@ -197,3 +258,68 @@ def create_recipe(payload: RecipeInput, db: Db, user: CurrentUser) -> RecipeRead
     db.add(recipe)
     db.commit()
     return recipe_detail(owned_recipe(db, user.id, recipe.id))
+
+
+@router.put("/recipes/{recipe_id}")
+def update_recipe(
+    recipe_id: RecordId, payload: RecipeInput, db: Db, user: CurrentUser
+) -> RecipeRead:
+    lock_editable_recipe(db, user.id, recipe_id)
+    recipe = owned_recipe(db, user.id, recipe_id)
+    ingredients = owned_ingredients(
+        db, user.id, {line.ingredient_id for line in payload.ingredients}
+    )
+    for line in payload.ingredients:
+        converted_quantity(line.quantity, line.unit, ingredients[line.ingredient_id])
+    for field in (
+        "title",
+        "description",
+        "meal",
+        "diet",
+        "minutes",
+        "servings",
+        "instructions",
+    ):
+        setattr(recipe, field, getattr(payload, field))
+    recipe.ingredients.clear()
+    db.flush()
+    recipe.ingredients = [
+        RecipeIngredient(owner_id=user.id, position=position, **line.model_dump())
+        for position, line in enumerate(payload.ingredients, start=1)
+    ]
+    db.commit()
+    return recipe_detail(owned_recipe(db, user.id, recipe.id))
+
+
+@router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_recipe(recipe_id: RecordId, db: Db, user: CurrentUser) -> None:
+    lock_editable_recipe(db, user.id, recipe_id)
+    recipe = owned_recipe(db, user.id, recipe_id)
+    db.delete(recipe)
+    db.commit()
+
+
+def lock_editable_recipe(db: Session, owner_id: int, recipe_id: int) -> None:
+    recipe = db.scalar(
+        select(Recipe.id)
+        .where(Recipe.owner_id == owner_id, Recipe.id == recipe_id)
+        .with_for_update()
+    )
+    if recipe is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Рецепт не найден")
+    if (
+        db.scalar(
+            select(MenuEntry.id)
+            .where(
+                MenuEntry.owner_id == owner_id,
+                MenuEntry.recipe_id == recipe_id,
+                MenuEntry.consumed.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Сначала отмените отметку о приготовлении этого рецепта в меню.",
+        )

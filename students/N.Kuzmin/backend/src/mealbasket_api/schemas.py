@@ -117,6 +117,11 @@ class UserRead(BaseModel):
 
     id: int
     email: str
+    household_size: int
+
+
+class HouseholdInput(InputModel):
+    household_size: Servings
 
 
 class AuthRead(BaseModel):
@@ -195,6 +200,10 @@ class RecipeSummary(BaseModel):
     minutes: int
     servings: int
     cover: str | None
+    kcal_per_serving: Decimal | None = None
+    estimated_cost_per_serving: Decimal | None = None
+    ingredient_ids: list[int] = Field(default_factory=list)
+    ingredient_quantities: dict[int, Decimal] = Field(default_factory=dict)
 
 
 class RecipeLineRead(BaseModel):
@@ -223,6 +232,7 @@ class PantryRead(BaseModel):
 class WeekSettingsInput(InputModel):
     budget: Money | None = None
     diet: Diet = Diet.ANY
+    household_size: Servings | None = None
     excluded_ingredient_ids: Annotated[
         list[RecordId], Field(max_length=100, default_factory=list)
     ]
@@ -237,6 +247,15 @@ class WeekSettingsInput(InputModel):
 class EntryInput(InputModel):
     recipe_id: RecordId
     servings: Servings
+
+
+class MoveEntryInput(InputModel):
+    target_date: CalendarDate
+    target_meal: Meal
+
+
+class CookedInput(InputModel):
+    cooked: Annotated[bool, Field(strict=True)]
 
 
 class BatchEntryInput(EntryInput):
@@ -261,6 +280,7 @@ class EntryRead(BaseModel):
     meal: Meal
     recipe: RecipeSummary
     servings: int
+    cooked: bool = False
 
 
 class NutritionRead(BaseModel):
@@ -285,11 +305,20 @@ class WeekRead(BaseModel):
     excluded_ingredient_ids: list[int]
     entries: list[EntryRead]
     nutrition: NutritionRead
+    daily_nutrition: dict[date, NutritionRead]
     violations: list[ViolationRead]
 
 
 class PurchaseInput(InputModel):
     purchased: Annotated[bool, Field(strict=True)]
+
+
+class ShoppingSourceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    recipe_title: str
+    servings: int
+    quantity: Decimal
 
 
 class ShoppingItemRead(BaseModel):
@@ -306,6 +335,13 @@ class ShoppingItemRead(BaseModel):
     remaining: Decimal
     estimated_cost: Decimal | None
     remaining_cost: Decimal | None
+    package_count: int
+    package_quantity: Decimal
+    package_cost: Decimal | None
+    remaining_package_count: int
+    purchased_package_count: int
+    purchased_cost: Decimal | None
+    sources: list[ShoppingSourceRead]
 
 
 class ShoppingRead(BaseModel):
@@ -313,6 +349,8 @@ class ShoppingRead(BaseModel):
     budget: Decimal | None
     items: list[ShoppingItemRead]
     estimated_total: Decimal
+    package_total: Decimal
+    purchased_total: Decimal
     remaining_total: Decimal
     unpriced_items: int
     over_budget: bool

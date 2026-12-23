@@ -9,11 +9,13 @@ import { session, setSession } from '../session'
 import type { Meal, MenuSuggestion, WeekPlan } from '../types'
 import BaseDialog from './BaseDialog.vue'
 import ServingsField from './ServingsField.vue'
+import CustomSelect from './CustomSelect.vue'
 
 const props = defineProps<{ weekStart: string }>()
 const emit = defineEmits<{ close: []; saved: [plan: WeekPlan] }>()
 const meal = ref<Meal>('dinner')
-const servings = ref(2)
+const mealOptions = Object.entries(mealLabels).map(([value, label]) => ({ value, label }))
+const servings = ref(session.value?.user.household_size ?? 2)
 const text = ref('')
 const error = ref('')
 const proposal = ref<MenuSuggestion | null>(null)
@@ -90,10 +92,8 @@ async function apply() {
     <p class="muted dialog-intro">Подберите блюда на свободные дни с учётом бюджета, запасов и предпочтений этой недели.</p>
     <form class="form-stack" @submit.prevent="run">
       <div class="form-grid">
-        <div class="field"><label for="assistant-meal">Приём пищи</label>
-          <select id="assistant-meal" v-model="meal" :disabled="running || applying">
-            <option v-for="(label, value) in mealLabels" :key="value" :value="value">{{ label }}</option>
-          </select>
+        <div class="field"><span>Приём пищи</span>
+          <CustomSelect v-model="meal" :options="mealOptions" label="Приём пищи" :disabled="running || applying" />
         </div>
         <ServingsField v-model="servings" :disabled="running || applying" />
       </div>

@@ -49,6 +49,11 @@ async function submit() {
         <div class="auth-story">
           <h1>На кухне всё<br />по плану.</h1>
           <p>Планируйте меню, готовьте любимое и покупайте ровно столько, сколько нужно.</p>
+          <ul class="auth-benefits">
+            <li>Список покупок за минуту</li>
+            <li>Учёт запасов дома</li>
+            <li>Бюджет под контролем</li>
+          </ul>
         </div>
       </div>
     </section>
@@ -74,7 +79,7 @@ async function submit() {
                 <EyeOff v-if="showPassword" :size="19" /><Eye v-else :size="19" />
               </button>
             </span>
-            <small v-if="registering" id="password-hint" class="muted">Не менее 8 символов.</small>
+            <small v-if="registering" id="password-hint" class="muted">Минимум 8 символов. Пароль понадобится для входа с любого устройства.</small>
           </div>
           <p v-if="error" class="error-message" role="alert">{{ error }}</p>
           <button type="submit" class="button primary auth-submit" :disabled="submitting">

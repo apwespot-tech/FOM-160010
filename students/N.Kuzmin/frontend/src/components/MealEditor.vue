@@ -9,11 +9,14 @@ import { useResource } from '../useResource'
 import BaseDialog from './BaseDialog.vue'
 import PageNotice from './PageNotice.vue'
 import ServingsField from './ServingsField.vue'
+import CustomSelect from './CustomSelect.vue'
+import { session } from '../session'
 
 const props = defineProps<{ weekStart: string; date: string; meal: Meal; entry?: MenuEntry }>()
 const emit = defineEmits<{ close: []; saved: [plan: WeekPlan] }>()
 const recipeId = ref<number | ''>(props.entry?.recipe.id ?? '')
-const servings = ref(props.entry?.servings ?? 2)
+const householdServings = session.value?.user.household_size ?? 2
+const servings = ref(props.entry?.servings ?? householdServings)
 const saving = ref(false)
 const error = ref('')
 const { data: recipes, loading, error: loadError, reload } = useResource((signal) => api.recipes(new URLSearchParams(), signal))
@@ -24,9 +27,22 @@ const recipeOptions = computed(() => {
 })
 const matching = computed(() => recipeOptions.value.filter((recipe) => recipe.meal === props.meal))
 const others = computed(() => recipeOptions.value.filter((recipe) => recipe.meal !== props.meal))
+const recipeSelectOptions = computed(() => [
+  { value: '', label: 'Выберите рецепт', disabled: true },
+  ...matching.value.map((recipe) => ({ value: String(recipe.id), label: recipe.title })),
+  ...(others.value.length ? [{ value: '__other_recipes', label: 'Другие рецепты', disabled: true }] : []),
+  ...others.value.map((recipe) => ({ value: String(recipe.id), label: recipe.title })),
+])
+const recipeIdValue = computed({
+  get: () => String(recipeId.value),
+  set: (value: string) => {
+    recipeId.value = value ? Number(value) : ''
+    useRecipeServings()
+  },
+})
 
 function useRecipeServings() {
-  servings.value = recipeOptions.value.find((recipe) => recipe.id === recipeId.value)?.servings ?? 2
+  servings.value = householdServings
 }
 
 async function save(remove = false) {
@@ -58,16 +74,8 @@ async function save(remove = false) {
     </div>
     <form v-else class="form-stack" @submit.prevent="save()">
       <div class="field">
-        <label for="meal-recipe">Рецепт</label>
-        <select id="meal-recipe" v-model="recipeId" required :disabled="saving" @change="useRecipeServings">
-          <option value="" disabled>Выберите рецепт</option>
-          <optgroup v-if="matching.length" :label="mealLabels[meal]">
-            <option v-for="recipe in matching" :key="recipe.id" :value="recipe.id">{{ recipe.title }}</option>
-          </optgroup>
-          <optgroup v-if="others.length" label="Другие рецепты">
-            <option v-for="recipe in others" :key="recipe.id" :value="recipe.id">{{ recipe.title }}</option>
-          </optgroup>
-        </select>
+        <span>Рецепт</span>
+        <CustomSelect v-model="recipeIdValue" :options="recipeSelectOptions" label="Выберите рецепт" :disabled="saving" />
       </div>
       <ServingsField v-model="servings" :disabled="saving" />
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>

@@ -5,15 +5,21 @@ import { api, errorMessage } from '../api'
 import { decimalInput, unitLabels } from '../format'
 import type { BaseUnit, Ingredient } from '../types'
 import BaseDialog from './BaseDialog.vue'
+import CustomSelect from './CustomSelect.vue'
 
 const props = defineProps<{ ingredient?: Ingredient }>()
 const emit = defineEmits<{ close: []; saved: [ingredient: Ingredient] }>()
 const name = ref(props.ingredient?.name ?? '')
 const unit = ref<BaseUnit>(props.ingredient?.unit ?? 'g')
-const price = ref(props.ingredient?.price ?? '')
-const priceQuantity = ref(props.ingredient?.price_quantity ?? '1000')
+const price = ref(props.ingredient?.price == null ? '' : String(Number(props.ingredient.price)))
+const priceQuantity = ref(props.ingredient ? String(Number(props.ingredient.price_quantity)) : '1000')
 const nutrition = ref({ kcal: '', protein: '', fat: '', carbs: '' })
 const labels = { kcal: 'Калории, ккал', protein: 'Белки, г', fat: 'Жиры, г', carbs: 'Углеводы, г' }
+const unitOptions = [
+  { value: 'g', label: 'Граммы (г)' },
+  { value: 'ml', label: 'Миллилитры (мл)' },
+  { value: 'pcs', label: 'Штуки (шт.)' },
+]
 const saving = ref(false)
 const error = ref('')
 
@@ -50,11 +56,11 @@ async function save() {
       <fieldset class="form-stack form-fieldset" :disabled="saving">
         <template v-if="!ingredient">
           <label class="field"><span>Название</span><input v-model="name" placeholder="Например, морковь" maxlength="120" required /></label>
-          <div class="field">
-            <label for="ingredient-unit">Базовая единица измерения</label>
-            <select id="ingredient-unit" v-model="unit"><option value="g">Граммы (г)</option><option value="ml">Миллилитры (мл)</option><option value="pcs">Штуки (шт.)</option></select>
-          </div>
         </template>
+        <div class="field">
+          <span>Базовая единица измерения</span>
+          <CustomSelect v-model="unit" :options="unitOptions" label="Базовая единица измерения" :disabled="Boolean(ingredient)" />
+        </div>
         <div class="form-grid">
           <label class="field"><span>Цена, ₽</span><input v-model="price" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Неизвестна" /></label>
           <label class="field"><span>За количество, {{ unitLabels[unit] }}</span><input v-model="priceQuantity" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" required /></label>

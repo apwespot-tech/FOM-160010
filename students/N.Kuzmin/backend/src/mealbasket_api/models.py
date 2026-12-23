@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -24,11 +25,17 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("email", name="uq_users_email"),)
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_users_email"),
+        CheckConstraint(
+            "household_size BETWEEN 1 AND 100", name="ck_users_household_size"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254))
     password_hash: Mapped[str] = mapped_column(String(255))
+    household_size: Mapped[int] = mapped_column(server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -220,6 +227,7 @@ class MenuEntry(Base):
     meal: Mapped[str] = mapped_column(String(9))
     recipe_id: Mapped[int]
     servings: Mapped[int]
+    consumed: Mapped[dict[str, str] | None] = mapped_column(JSONB(none_as_null=True))
     recipe: Mapped[Recipe] = relationship(viewonly=True)
 
 
@@ -261,3 +269,6 @@ class ShoppingPurchase(Base):
     week_start: Mapped[date] = mapped_column(Date, primary_key=True)
     ingredient_id: Mapped[int] = mapped_column(primary_key=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(22, 3))
+    stocked_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(22, 3), server_default="0"
+    )

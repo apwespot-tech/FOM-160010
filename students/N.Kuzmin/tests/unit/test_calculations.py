@@ -63,7 +63,11 @@ def test_combines_ingredients_before_rounding_and_applies_pantry_and_purchases()
     assert not item.purchased
     assert item.remaining == Decimal(1)
     assert item.estimated_cost == result.estimated_total == Decimal("56.14")
-    assert item.remaining_cost == result.remaining_total == Decimal("0.14")
+    assert item.package_count == item.remaining_package_count == 1
+    assert item.package_quantity == Decimal(1000)
+    assert item.package_cost == result.package_total == Decimal("140.00")
+    assert item.remaining_cost == result.remaining_total == Decimal("140.00")
+    assert result.purchased_total == Decimal("140.00")
     assert result.unpriced_items == 0
     assert result.over_budget
 
@@ -124,9 +128,11 @@ def test_prices_round_per_line_and_missing_prices_do_not_hide_known_costs() -> N
     assert items[3].estimated_cost is None
     assert items[3].remaining_cost is None
     assert result.estimated_total == Decimal("0.02")
-    assert result.remaining_total == Decimal("0.01")
     assert result.unpriced_items == 1
-    assert not result.over_budget
+    assert result.package_total == Decimal("15.00")
+    assert result.purchased_total == Decimal("5.00")
+    assert result.remaining_total == Decimal("10.00")
+    assert result.over_budget
 
 
 def test_large_totals_preserve_the_price_of_small_items() -> None:
@@ -183,3 +189,80 @@ def test_nutrition_scales_mass_volume_and_pieces_and_keeps_known_nutrients() -> 
     assert partial == Nutrition(
         Decimal(305), Decimal("13.8"), Decimal("9.3"), Decimal("36.5"), False
     )
+
+
+def test_pack_pricing_and_sources_show_recipe_quantity_and_package_remainder() -> None:
+    berries = IngredientSpec(
+        4, "Замороженные ягоды", Unit.G, Decimal(289), Decimal(300)
+    )
+    recipes = [
+        PlannedRecipe(
+            2,
+            2,
+            [RecipeLine(berries, Decimal(120), Unit.G)],
+            title="Йогурт с бананом и ягодами",
+        )
+    ]
+
+    result = calculate_shopping(recipes, {}, {})
+
+    (item,) = result.items
+    assert item.required == item.to_buy == Decimal(120)
+    assert item.estimated_cost == result.estimated_total == Decimal("115.60")
+    assert item.package_count == 1
+    assert item.package_quantity == Decimal(300)
+    assert item.package_cost == result.package_total == Decimal(289)
+    assert item.package_quantity - item.to_buy == Decimal(180)
+    assert item.sources[0].recipe_title == "Йогурт с бананом и ягодами"
+    assert item.sources[0].servings == 2
+    assert item.sources[0].quantity == Decimal(120)
+
+
+def test_same_ingredient_from_multiple_recipes_has_combined_sources() -> None:
+    oats = IngredientSpec(1, "Овсяные хлопья", Unit.G, Decimal(115), Decimal(500))
+    recipes = [
+        PlannedRecipe(2, 2, [RecipeLine(oats, Decimal(30), Unit.G)], title="Йогурт"),
+        PlannedRecipe(4, 2, [RecipeLine(oats, Decimal(100), Unit.G)], title="Каша"),
+    ]
+
+    (item,) = calculate_shopping(recipes, {}, {}).items
+
+    assert item.required == Decimal(230)
+    assert [
+        (source.recipe_title, source.servings, source.quantity)
+        for source in item.sources
+    ] == [
+        ("Йогурт", 2, Decimal(30)),
+        ("Каша", 4, Decimal(200)),
+    ]
+    assert item.package_count == 1
+    assert item.package_quantity == Decimal(500)
+
+
+def test_yogurt_menu_example_compares_proportional_and_pack_costs() -> None:
+    yogurt = IngredientSpec(1, "Греческий йогурт", Unit.G, Decimal(89), Decimal(150))
+    bananas = IngredientSpec(2, "Бананы", Unit.PCS, Decimal(29), Decimal(1))
+    berries = IngredientSpec(
+        3, "Замороженные ягоды", Unit.G, Decimal(289), Decimal(300)
+    )
+    oats = IngredientSpec(4, "Овсяные хлопья", Unit.G, Decimal(115), Decimal(500))
+    recipe = PlannedRecipe(
+        3,
+        2,
+        [
+            RecipeLine(yogurt, Decimal(300), Unit.G),
+            RecipeLine(bananas, Decimal(2), Unit.PCS),
+            RecipeLine(berries, Decimal(80), Unit.G),
+            RecipeLine(oats, Decimal(30), Unit.G),
+        ],
+        title="Йогурт с бананом и ягодами",
+    )
+
+    result = calculate_shopping([recipe], {}, {})
+
+    assert result.estimated_total == Decimal("479.95")
+    assert result.package_total == Decimal("758.00")
+    assert result.package_total >= result.estimated_total
+    by_name = {item.name: item for item in result.items}
+    assert by_name["Овсяные хлопья"].required == Decimal(45)
+    assert by_name["Овсяные хлопья"].sources[0].servings == 3

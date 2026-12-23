@@ -46,10 +46,18 @@ class PlannedRecipe:
     servings: int
     base_servings: int
     ingredients: Sequence[RecipeLine]
+    title: str = ""
 
     def __post_init__(self) -> None:
         if self.servings <= 0 or self.base_servings <= 0:
             raise ValueError("Serving counts must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class ShoppingSource:
+    recipe_title: str
+    servings: int
+    quantity: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,12 +73,21 @@ class ShoppingItem:
     remaining: Decimal
     estimated_cost: Decimal | None
     remaining_cost: Decimal | None
+    package_count: int
+    package_quantity: Decimal
+    package_cost: Decimal | None
+    remaining_package_count: int
+    purchased_package_count: int
+    purchased_cost: Decimal | None
+    sources: tuple[ShoppingSource, ...]
 
 
 @dataclass(frozen=True, slots=True)
 class ShoppingResult:
     items: tuple[ShoppingItem, ...]
     estimated_total: Decimal
+    package_total: Decimal
+    purchased_total: Decimal
     remaining_total: Decimal
     unpriced_items: int
     over_budget: bool
@@ -85,16 +102,23 @@ class Nutrition:
     complete: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _IngredientTotal:
+    ingredient: IngredientSpec
+    quantity: Fraction
+    sources: tuple[ShoppingSource, ...]
+
+
 def _ingredient_totals(
     recipes: Sequence[PlannedRecipe],
-) -> dict[int, tuple[IngredientSpec, Fraction]]:
-    amounts: dict[int, tuple[IngredientSpec, Fraction]] = {}
+) -> dict[int, _IngredientTotal]:
+    amounts: dict[int, tuple[IngredientSpec, Fraction, list[ShoppingSource]]] = {}
     for recipe in recipes:
         serving_ratio = Fraction(recipe.servings, recipe.base_servings)
         for line in recipe.ingredients:
             ingredient = line.ingredient
-            previous_ingredient, previous_amount = amounts.get(
-                ingredient.id, (ingredient, Fraction(0))
+            previous_ingredient, previous_amount, sources = amounts.get(
+                ingredient.id, (ingredient, Fraction(0), [])
             )
             if previous_ingredient != ingredient:
                 raise ValueError(
@@ -104,8 +128,20 @@ def _ingredient_totals(
                 line.quantity, line.unit, ingredient.unit
             )
             total = previous_amount + Fraction(canonical_quantity) * serving_ratio
-            amounts[ingredient.id] = (ingredient, total)
-    return amounts
+            sources.append(
+                ShoppingSource(
+                    recipe_title=recipe.title or "Рецепт",
+                    servings=recipe.servings,
+                    quantity=_round_half_up(
+                        Fraction(canonical_quantity) * serving_ratio, 3
+                    ),
+                )
+            )
+            amounts[ingredient.id] = (ingredient, total, sources)
+    return {
+        ingredient_id: _IngredientTotal(ingredient, quantity, tuple(sources))
+        for ingredient_id, (ingredient, quantity, sources) in amounts.items()
+    }
 
 
 def _round_half_up(value: Fraction, places: int) -> Decimal:
@@ -130,6 +166,20 @@ def _cost(ingredient: IngredientSpec, quantity: Decimal) -> Decimal | None:
     return _round_half_up(price, 2)
 
 
+def _package_count(ingredient: IngredientSpec, quantity: Decimal) -> int:
+    return (
+        ceil(Fraction(quantity) / Fraction(ingredient.price_quantity))
+        if quantity
+        else 0
+    )
+
+
+def _package_cost(ingredient: IngredientSpec, count: int) -> Decimal | None:
+    if ingredient.price is None:
+        return None
+    return _round_half_up(Fraction(ingredient.price) * count, 2)
+
+
 def _priced_total(costs: Iterable[Decimal | None]) -> Decimal:
     return _round_half_up(
         sum((Fraction(cost) for cost in costs if cost is not None), Fraction()), 2
@@ -141,10 +191,14 @@ def _shopping_item(
     amount: Fraction,
     stock: Decimal,
     purchased: Decimal,
+    sources: tuple[ShoppingSource, ...],
 ) -> ShoppingItem:
     applied_stock = min(amount, Fraction(stock))
     to_buy = Decimal(ceil(amount - applied_stock))
     remaining = max(Decimal(0), to_buy - purchased)
+    package_count = _package_count(ingredient, to_buy)
+    remaining_package_count = _package_count(ingredient, remaining)
+    package_quantity = ingredient.price_quantity * package_count
     return ShoppingItem(
         ingredient_id=ingredient.id,
         name=ingredient.name,
@@ -156,7 +210,14 @@ def _shopping_item(
         purchased=to_buy > 0 and not remaining,
         remaining=remaining,
         estimated_cost=_cost(ingredient, to_buy),
-        remaining_cost=_cost(ingredient, remaining),
+        remaining_cost=_package_cost(ingredient, remaining_package_count),
+        package_count=package_count,
+        package_quantity=package_quantity,
+        package_cost=_package_cost(ingredient, package_count),
+        remaining_package_count=remaining_package_count,
+        purchased_package_count=_package_count(ingredient, purchased),
+        purchased_cost=_package_cost(ingredient, _package_count(ingredient, purchased)),
+        sources=sources,
     )
 
 
@@ -169,25 +230,30 @@ def calculate_shopping(
     """Apply canonical stock and budget to the exact total quantity needed per ingredient."""
     amounts = sorted(
         _ingredient_totals(recipes).values(),
-        key=lambda row: (row[0].name.casefold(), row[0].id),
+        key=lambda row: (row.ingredient.name.casefold(), row.ingredient.id),
     )
     items = tuple(
         _shopping_item(
-            ingredient,
-            amount,
-            pantry.get(ingredient.id, Decimal(0)),
-            purchased.get(ingredient.id, Decimal(0)),
+            total.ingredient,
+            total.quantity,
+            pantry.get(total.ingredient.id, Decimal(0)),
+            purchased.get(total.ingredient.id, Decimal(0)),
+            total.sources,
         )
-        for ingredient, amount in amounts
+        for total in amounts
     )
     estimated_total = _priced_total(item.estimated_cost for item in items)
+    package_total = _priced_total(item.package_cost for item in items)
+    purchased_total = _priced_total(item.purchased_cost for item in items)
     remaining_total = _priced_total(item.remaining_cost for item in items)
     return ShoppingResult(
         items=items,
         estimated_total=estimated_total,
+        package_total=package_total,
+        purchased_total=purchased_total,
         remaining_total=remaining_total,
         unpriced_items=sum(item.estimated_cost is None for item in items),
-        over_budget=budget is not None and estimated_total > budget,
+        over_budget=budget is not None and package_total > budget,
     )
 
 
@@ -195,7 +261,8 @@ def calculate_nutrition(recipes: Sequence[PlannedRecipe]) -> Nutrition:
     """Sum known nutrients using values per 100 g/ml or per piece."""
     totals = [Fraction(0) for _ in range(4)]
     complete = True
-    for ingredient, amount in _ingredient_totals(recipes).values():
+    for total in _ingredient_totals(recipes).values():
+        ingredient, amount = total.ingredient, total.quantity
         scale = amount if ingredient.unit == Unit.PCS else amount / 100
         values = (ingredient.kcal, ingredient.protein, ingredient.fat, ingredient.carbs)
         for index, value in enumerate(values):

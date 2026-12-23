@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .dependencies import CurrentSession, CurrentUser, Db
 from .models import AuthSession, User
-from .schemas import AuthRead, CredentialsInput, UserRead
+from .schemas import AuthRead, CredentialsInput, HouseholdInput, UserRead
 from .seed import seed_catalog
 from .tokens import token_digest
 
@@ -78,6 +78,13 @@ def login(payload: CredentialsInput, db: Db) -> AuthRead:
 
 @router.get("/me")
 def current_user(user: CurrentUser) -> UserRead:
+    return UserRead.model_validate(user)
+
+
+@router.put("/household")
+def update_household(payload: HouseholdInput, user: CurrentUser, db: Db) -> UserRead:
+    user.household_size = payload.household_size
+    db.commit()
     return UserRead.model_validate(user)
 
 

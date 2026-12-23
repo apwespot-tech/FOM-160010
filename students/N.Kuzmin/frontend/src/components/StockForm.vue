@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api'
 import { decimalInput, inputUnits, unitLabels } from '../format'
 import type { Ingredient, PantryStock, Unit } from '../types'
 import BaseDialog from './BaseDialog.vue'
+import CustomSelect from './CustomSelect.vue'
 
 const props = defineProps<{ ingredient: Ingredient; stock?: PantryStock }>()
 const emit = defineEmits<{ close: []; saved: [stock: PantryStock] }>()
@@ -12,6 +13,7 @@ const quantity = ref(props.stock?.quantity ?? '')
 const unit = ref<Unit>(props.stock?.unit ?? props.ingredient.unit)
 const saving = ref(false)
 const error = ref('')
+const unitOptions = inputUnits[props.ingredient.unit].map((value) => ({ value, label: unitLabels[value] }))
 
 async function save() {
   saving.value = true
@@ -33,8 +35,8 @@ async function save() {
       <div class="form-grid">
         <label class="field"><span>Остаток дома</span><input v-model="quantity" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,3})?" placeholder="0" required :disabled="saving" /></label>
         <div class="field">
-          <label for="stock-unit">Единица измерения</label>
-          <select id="stock-unit" v-model="unit" :disabled="saving"><option v-for="value in inputUnits[ingredient.unit]" :key="value" :value="value">{{ unitLabels[value] }}</option></select>
+          <span>Единица измерения</span>
+          <CustomSelect v-model="unit" :options="unitOptions" label="Единица измерения" :disabled="saving" />
         </div>
       </div>
       <p v-if="error" class="error-message" role="alert">{{ error }}</p>
