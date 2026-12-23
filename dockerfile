@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY backend/app/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+RUN mkdir -p /app/static/covers
 
 COPY backend/app .
 
