@@ -141,6 +141,29 @@ button {
   font-size: 13px;
 }
 
+.profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.logout-button {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #b9b6bb;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.logout-button:hover {
+  color: white;
+}
+
 .avatar {
   width: 36px;
   height: 36px;
@@ -150,10 +173,6 @@ button {
   display: grid;
   place-items: center;
   font-weight: 700;
-}
-
-.profile-arrow {
-  margin-left: auto;
 }
 
 /* MAIN CONTENT */
@@ -1322,4 +1341,215 @@ button {
 /* Отступ коллекции от баннера */
 .collection {
   margin-top: 32px;
+}
+
+/* ACHIEVEMENTS */
+
+.achievements-section {
+  margin-top: 28px;
+}
+
+.achievements-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.achievements-heading h2 {
+  margin: 10px 0 0;
+  color: #242329;
+  font-family: 'Manrope', sans-serif;
+  font-size: 26px;
+  font-weight: 500;
+}
+
+.section-label {
+  color: #8b8789;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+}
+
+.achievements-count {
+  color: #80658f;
+  font-family: 'Manrope', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.achievement-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: 18px;
+  background: #eee6e2;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.achievement-card:not(.achievement-locked):hover {
+  transform: translateY(-3px);
+  background: #e9dfeb;
+}
+
+.achievement-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: #ded1e5;
+  color: #80658f;
+}
+
+.achievement-info {
+  min-width: 0;
+}
+
+.achievement-info h3 {
+  margin: 2px 0 7px;
+  color: #242329;
+  font-family: 'Manrope', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.achievement-info p {
+  margin: 0 0 12px;
+  color: #817980;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.achievement-info span {
+  color: #80658f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.achievement-locked {
+  background: #f0ece9;
+}
+
+.achievement-locked .achievement-icon {
+  background: #e6e1de;
+  color: #a49da5;
+}
+
+.achievement-locked .achievement-info span {
+  color: #a49da5;
+}
+
+@media (max-width: 900px) {
+  .achievements-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ACHIEVEMENT NOTIFICATIONS */
+
+.achievement-notifications {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(360px, calc(100vw - 32px));
+}
+
+.achievement-notification {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid #e5dbea;
+  border-radius: 18px;
+  background: #fffdfa;
+  box-shadow: 0 12px 35px rgba(54, 39, 63, 0.12);
+  animation: achievement-appear 0.3s ease;
+}
+
+.notification-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #eee5f2;
+  color: #80658f;
+}
+
+.notification-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-content span {
+  color: #80658f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+}
+
+.notification-content h3 {
+  margin: 6px 0;
+  color: #242329;
+  font-family: 'Manrope', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.notification-content p {
+  margin: 0;
+  color: #817980;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.notification-close {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  border: none;
+  background: transparent;
+  color: #a49da5;
+  cursor: pointer;
+}
+
+.notification-close:hover {
+  color: #80658f;
+}
+
+@keyframes achievement-appear {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 480px) {
+  .achievement-notifications {
+    top: 12px;
+    right: 12px;
+  }
 }

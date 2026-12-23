@@ -2,7 +2,7 @@
 <script setup lang="ts">
 withDefaults(
   defineProps<{
-    name: 'home' | 'heart' | 'chart' | 'categories' | 'settings' | 'search' | 'collection' | 'plus' | 'close' | 'arrow' | 'chevron' | 'image' | 'trash' | 'edit'
+    name: 'home' | 'heart' | 'chart' | 'categories' | 'settings' | 'search' | 'collection' | 'plus' | 'close' | 'arrow' | 'chevron' | 'image' | 'trash' | 'edit' | 'award' | 'lock'
     size?: number
   }>(),
   {
@@ -86,6 +86,16 @@ withDefaults(
 
     <g v-else-if="name === 'edit'">
       <path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z" />
+    </g>
+
+    <g v-else-if="name === 'award'">
+      <circle cx="12" cy="8" r="6" />
+      <path d="m8.5 13-1 8 4.5-2.5 4.5 2.5-1-8" />
+    </g>
+
+    <g v-else-if="name === 'lock'">
+      <rect x="4" y="10" width="16" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
     </g>
   </svg>
 </template>

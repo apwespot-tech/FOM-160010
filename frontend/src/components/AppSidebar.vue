@@ -13,6 +13,7 @@ defineProps<{
 
 const emit = defineEmits<{
   navigate: [page: Page]
+  logout: []
 }>()
 </script>
 
@@ -73,9 +74,16 @@ const emit = defineEmits<{
     </div>
 
     <div class="profile">
-      <div class="avatar">D</div>
-      <span>{{ profileName || 'Мой профиль' }}</span>
-      <span class="profile-arrow">⌄</span>
+      <div class="avatar">
+        {{ profileName?.charAt(0).toUpperCase() || 'П' }}
+      </div>
+
+      <div class="profile-info">
+        <span>{{ profileName || 'Мой профиль' }}</span>
+        <button class="logout-button" @click="emit('logout')">
+          Выйти
+        </button>
+      </div>
     </div>
   </aside>
 </template>

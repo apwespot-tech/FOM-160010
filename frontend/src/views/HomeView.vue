@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { impressions, categories, loadImpressions } from '../data/impressions'
-import { createImpression, getCategories, updateImpression } from '../api/impressions'
+import { createImpression, getCategories, updateImpression, type ApiAchievementNotification } from '../api/impressions'
 import AppIcon from '../components/AppIcon.vue'
 import { getWordForm } from '../utils/wordForms'
 
@@ -13,6 +13,7 @@ const activeCategory = ref('Все')
 const searchQuery = ref('')
 const isFormOpen = ref(false)
 const selectedImage = ref('')
+const achievementNotifications = ref<ApiAchievementNotification[]>([])
 
 const newImpression = ref({
   title: '',
@@ -47,7 +48,7 @@ async function addImpression() {
       throw new Error('Категория не найдена')
     }
 
-    await createImpression({
+    const result = await createImpression({
       title: newImpression.value.title.trim(),
       description: newImpression.value.description.trim(),
       date: newImpression.value.date,
@@ -56,6 +57,13 @@ async function addImpression() {
       is_favorite: false,
       category_id: selectedCategory.id,
     })
+    achievementNotifications.value = result.new_achievements
+
+    if (result.new_achievements.length > 0) {
+      setTimeout(() => {
+        achievementNotifications.value = []
+      }, 5000)
+    }
 
     await loadImpressions()
 
@@ -148,6 +156,34 @@ async function toggleFavorite(id: number) {
 
 <template>
   <div class="home-view">
+    <div class="achievement-notifications">
+      <div
+        v-for="achievement in achievementNotifications"
+        :key="achievement.id"
+        class="achievement-notification"
+        role="button"
+        tabindex="0"
+        @click="router.push('/stats')"
+      >
+        <div class="notification-icon">
+          <AppIcon name="award" :size="24" />
+        </div>
+
+        <div class="notification-content">
+          <span>НОВОЕ ДОСТИЖЕНИЕ</span>
+          <h3>{{ achievement.title }}</h3>
+          <p>{{ achievement.description }}</p>
+        </div>
+
+        <button
+          type="button"
+          class="notification-close"
+          @click.stop="achievementNotifications = achievementNotifications.filter(item => item.id !== achievement.id)"
+        >
+          <AppIcon name="close" :size="16" />
+        </button>
+      </div>
+    </div>
       <header class="topbar">
         <div class="search">
           <AppIcon name="search" :size="21" />

@@ -1,9 +1,19 @@
-
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { impressions, categories } from '../data/impressions'
 import AppIcon from '../components/AppIcon.vue'
 import { getWordForm } from '../utils/wordForms'
+import { getAchievements, type ApiAchievement } from '../api/impressions'
+
+const achievements = ref<ApiAchievement[]>([])
+
+onMounted(async () => {
+  try {
+    achievements.value = await getAchievements()
+  } catch (error) {
+    console.error('Не удалось загрузить достижения:', error)
+  }
+})
 
 const favoriteCount = computed(() => {
   return impressions.value.filter(item => item.isFavorite).length
@@ -120,6 +130,38 @@ const mostPopularCategory = computed(() => {
           <p v-else class="statistics-empty">
             Пока недостаточно данных для статистики.
           </p>
+        </div>
+      </div>
+      <div class="achievements-section">
+        <div class="achievements-heading">
+          <div>
+            <span class="section-label">ТВОИ УСПЕХИ</span>
+            <h2>Достижения</h2>
+          </div>
+          <span class="achievements-count">
+            {{ achievements.filter(item => item.unlocked).length }} / {{ achievements.length }}
+          </span>
+        </div>
+
+        <div class="achievements-grid">
+          <div
+            v-for="achievement in achievements"
+            :key="achievement.id"
+            class="achievement-card"
+            :class="{ 'achievement-locked': !achievement.unlocked }"
+          >
+            <div class="achievement-icon">
+              <AppIcon :name="achievement.unlocked ? 'award' : 'lock'" />
+            </div>
+
+            <div class="achievement-info">
+              <h3>{{ achievement.title }}</h3>
+              <p>{{ achievement.description }}</p>
+              <span>
+                {{ achievement.unlocked ? 'Получено' : 'Пока не получено' }}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </section>

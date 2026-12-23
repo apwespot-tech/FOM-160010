@@ -1,8 +1,27 @@
+# macOS
 .DS_Store
 **/.DS_Store
+
+# Frontend
 node_modules/
 dist/
+
+# Environment variables
 .env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# IDE
+.idea/
+.vscode/
+
+# Logs
+*.log
