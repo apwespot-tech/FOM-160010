@@ -4,6 +4,7 @@ import type {
   EntryInput,
   Ingredient,
   IngredientInput,
+  ModelStatus,
   PantryStock,
   RecipeDetails,
   RecipeInput,
@@ -11,6 +12,7 @@ import type {
   Session,
   ShoppingList,
   StockInput,
+  SuggestionEstimate,
   User,
   WeekPlan,
   WeekSettingsData,
@@ -149,8 +151,11 @@ export const api = {
       method: 'PUT', body: { cooked },
     })
   },
-  addEntries(start: string, entries: EntryInput[]) {
-    return request<WeekPlan>(`/weeks/${start}/entries/batch`, { method: 'POST', body: { entries } })
+  modelStatus(signal?: AbortSignal) {
+    return request<ModelStatus>('/agent/status', { signal })
+  },
+  addEntries(start: string, entries: EntryInput[], suggestion?: SuggestionEstimate) {
+    return request<WeekPlan>(`/weeks/${start}/entries/batch`, { method: 'POST', body: { entries, suggestion } })
   },
   shopping(start: string, signal?: AbortSignal) {
     return request<ShoppingList>(`/weeks/${start}/shopping`, { signal })

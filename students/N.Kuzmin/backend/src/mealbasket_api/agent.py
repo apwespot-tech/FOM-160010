@@ -18,6 +18,7 @@ class Candidate:
     recipe_id: int
     title: str
     recipe: PlannedRecipe
+    minutes: int = 0
 
 
 class Choice(NamedTuple):
@@ -39,6 +40,7 @@ def propose_menu(
     pantry: Mapping[int, Decimal],
     budget: Decimal | None,
     purchases: Mapping[int, PurchaseSummary] | None = None,
+    rankings: Mapping[date, Sequence[Candidate]] | None = None,
 ) -> Proposal:
     preferred = _fill(
         free_days,
@@ -48,9 +50,11 @@ def propose_menu(
         purchases or {},
         budget,
         prefer_variety=True,
+        rankings=rankings,
     )
     if (
-        budget is None
+        rankings is not None
+        or budget is None
         or len(preferred.choices) == len(free_days)
         or not preferred.choices
     ):
@@ -77,6 +81,7 @@ def _fill(
     budget: Decimal | None,
     *,
     prefer_variety: bool,
+    rankings: Mapping[date, Sequence[Candidate]] | None = None,
 ) -> Proposal:
     planned = [entry.recipe for entry in current]
     repeats = Counter(entry.recipe_id for entry in current)
@@ -84,27 +89,31 @@ def _fill(
     shopping = calculate_shopping(planned, pantry, purchases, budget)
 
     for day in days:
-        best: (
-            tuple[
-                tuple[int, int | Decimal, int | Decimal, int], Candidate, ShoppingResult
-            ]
-            | None
-        ) = None
-        for candidate in candidates:
+        best: tuple[Candidate, ShoppingResult] | None = None
+        best_rank: tuple[int, int | Decimal, int | Decimal, int] | None = None
+        options = candidates if rankings is None else rankings[day]
+        for candidate in options:
             trial = calculate_shopping(
                 [*planned, candidate.recipe], pantry, purchases, budget
             )
             if budget is not None and (trial.over_budget or trial.unpriced_items):
                 continue
+            if rankings is not None:
+                # The model has already ranked these options for this day.
+                best = (candidate, trial)
+                break
             frequency = repeats[candidate.recipe_id]
             cost = trial.weekly_total
             first, second = (frequency, cost) if prefer_variety else (cost, frequency)
             rank = (trial.unpriced_items, first, second, candidate.recipe_id)
-            if best is None or rank < best[0]:
-                best = (rank, candidate, trial)
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best = (candidate, trial)
         if best is None:
+            if rankings is not None:
+                continue
             break
-        _, selected, shopping = best
+        selected, shopping = best
         choices.append(Choice(day, selected))
         planned.append(selected.recipe)
         repeats[selected.recipe_id] += 1

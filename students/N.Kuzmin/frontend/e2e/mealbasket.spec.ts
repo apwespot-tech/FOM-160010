@@ -55,3 +55,61 @@ test('предупреждение видно в недельной сетке �
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('region', { name: /^Меню на / }).getByText('Исключённый продукт')).toBeVisible()
 })
+
+test('при сбое Ollama помощник предлагает явный переход к правилам', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await authenticate(page, credentials())
+  let ready = false
+  await page.route('**/api/agent/status', route => route.fulfill({
+    json: { model: 'qwen3:4b', status: ready ? 'ready' : 'missing' },
+  }))
+  await page.getByRole('button', { name: 'Подобрать блюдо', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  const run = dialog.getByRole('button', { name: 'Подобрать блюда', exact: true })
+  const rules = dialog.getByRole('button', { name: 'По правилам' })
+  const save = dialog.getByRole('button', { name: 'Добавить в меню' })
+  await expect(rules).toHaveAttribute('aria-pressed', 'true')
+  await dialog.getByRole('button', { name: /Ollama/ }).click()
+  await expect(run).toBeDisabled()
+  ready = true
+  await dialog.getByRole('button', { name: 'Проверить ещё раз' }).click()
+  await dialog.getByLabel('Пожелания к меню').fill('Без рыбы')
+  await page.route('**/api/agent', route => {
+    const state = route.request().postDataJSON().state
+    expect(state.mode).toBe('ollama')
+    expect(state.prompt).toBe('Без рыбы')
+    return route.fulfill({ status: 504, json: { detail: 'Ollama не успела ответить.' } })
+  }, { times: 1 })
+  await run.click()
+  await expect(dialog.getByRole('alert')).toContainText('Ollama не успела ответить')
+  await expect(save).toHaveCount(0)
+  await rules.click()
+  await run.click()
+  await expect(dialog.getByRole('listitem')).toHaveCount(7)
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('region', { name: /^Меню на / })).toBeVisible()
+})
+
+if (process.env.TEST_OLLAMA === '1') {
+  test('локальная Ollama выбирает блюда по пожеланиям, подтверждение сохраняет неделю', async ({ page }) => {
+    test.setTimeout(150_000)
+    await authenticate(page, credentials())
+    await page.getByRole('button', { name: 'Подобрать блюдо', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(/^Модель /)).toBeVisible()
+    const prompt = dialog.getByLabel('Пожелания к меню')
+    await prompt.fill('Только паста с шампиньонами на каждый ужин')
+    await dialog.getByRole('button', { name: 'Подобрать блюда', exact: true }).click()
+    const save = dialog.getByRole('button', { name: 'Добавить в меню' })
+    await expect(save).toBeVisible({ timeout: 125_000 })
+    await expect(dialog.getByRole('listitem')).toHaveCount(7)
+    await expect(dialog.getByText('Паста с шампиньонами', { exact: true })).toHaveCount(7)
+    await save.click()
+    await expect(dialog).toHaveCount(0)
+    await page.reload()
+    const grid = page.getByRole('region', { name: 'Недельная сетка меню' })
+    await expect(grid.getByText('Паста с шампиньонами', { exact: true })).toHaveCount(7)
+  })
+}

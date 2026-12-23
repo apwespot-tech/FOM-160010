@@ -2,15 +2,15 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Response, status
-from mealbasket_core import PurchaseSummary, calculate_shopping
-from sqlalchemy import delete, func, select
+from mealbasket_core import calculate_shopping
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from .calculations import ingredient_spec, pantry_quantities
+from .calculations import shopping_inputs
 from .catalog import lock_ingredient
 from .dependencies import CurrentUser, Db
-from .models import CustomShoppingItem, Ingredient, PantryStock, ShoppingPurchase
+from .models import CustomShoppingItem, PantryStock, ShoppingPurchase
 from .schemas import (
     CustomItemInput,
     CustomItemRead,
@@ -26,56 +26,12 @@ from .weeks import LoadedWeek, load_week, lock_week
 router = APIRouter(prefix="/weeks/{week_start}/shopping", tags=["shopping"])
 
 
-def shopping_inputs(
-    db: Session, owner_id: int, week_start: date, week: LoadedWeek
-) -> tuple[dict[int, Decimal], dict[int, PurchaseSummary]]:
-    """Use the same stock, consumption and paid amounts for preview and checkout."""
-    pantry = pantry_quantities(db, owner_id)
-    # Cooked meals are still in the plan. Credit precisely what they used.
-    for key, amount in week.consumed_quantities().items():
-        pantry[key] = pantry.get(key, Decimal(0)) + amount
-
-    batch = ShoppingPurchase
-    count = func.ceil(batch.quantity / batch.package_size)
-    rows = db.execute(
-        select(
-            Ingredient,
-            func.sum(batch.quantity),
-            func.sum(batch.stocked_quantity),
-            func.sum(count),
-            func.sum(count * batch.package_price),
-            func.bool_or(batch.package_price.is_(None)),
-        )
-        .join(
-            batch,
-            (batch.ingredient_id == Ingredient.id)
-            & (batch.owner_id == Ingredient.owner_id),
-        )
-        .where(batch.owner_id == owner_id, batch.week_start == week_start)
-        .group_by(Ingredient.id)
-    )
-    purchases: dict[int, PurchaseSummary] = {}
-    for ingredient, quantity, transferred, packages, paid, unpriced in rows:
-        key = ingredient.id
-        # A stock correction can leave less on hand than was paid for.
-        stock = pantry.get(key, Decimal(0))
-        available = min(stock, transferred)
-        pantry[key] = stock - available
-        purchases[key] = PurchaseSummary(
-            ingredient_spec(ingredient),
-            quantity,
-            available,
-            int(packages),
-            paid,
-            unpriced,
-        )
-    return pantry, purchases
-
-
 def shopping_read(
     db: Session, owner_id: int, week_start: date, week: LoadedWeek
 ) -> ShoppingRead:
-    pantry, purchases = shopping_inputs(db, owner_id, week_start, week)
+    pantry, purchases = shopping_inputs(
+        db, owner_id, week_start, week.consumed_quantities()
+    )
     result = calculate_shopping(week.planned_recipes(), pantry, purchases, week.budget)
     custom_items = db.scalars(
         select(CustomShoppingItem)

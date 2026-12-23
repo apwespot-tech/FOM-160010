@@ -3,12 +3,17 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, status
-from mealbasket_core import PlannedRecipe, calculate_nutrition, cooking_quantities
+from mealbasket_core import (
+    PlannedRecipe,
+    calculate_nutrition,
+    calculate_shopping,
+    cooking_quantities,
+)
 from sqlalchemy import case, delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
-from .calculations import planned_recipe
+from .calculations import planned_recipe, shopping_inputs
 from .catalog import accepted_diets, owned_ingredients, owned_recipe
 from .dependencies import CurrentUser, Db
 from .models import (
@@ -448,4 +453,31 @@ def add_entries(
         )
         for entry in payload.entries
     )
-    return save_week(db, user.id, week_start)
+    if payload.suggestion is None:
+        return save_week(db, user.id, week_start)
+
+    # Inference and user confirmation happen outside the transaction. Revalidate
+    # the proposed slots, including price changes elsewhere in the weekly cart.
+    db.flush()
+    week = load_week(db, user.id, week_start)
+    response = week_read(week, week_start)
+    added = [row for row in response.entries if (row.date, row.meal) in slots]
+    invalid_ids = {violation.entry_id for violation in response.violations}
+    preview = payload.suggestion
+    limits = [limit for limit in (week.budget, preview.budget) if limit is not None]
+    pantry, purchases = shopping_inputs(
+        db, user.id, week_start, week.consumed_quantities()
+    )
+    shopping = calculate_shopping(
+        week.planned_recipes(), pantry, purchases, min(limits, default=None)
+    )
+    if (
+        any(row.id in invalid_ids or row.meal != row.recipe.meal for row in added)
+        or shopping.over_budget
+        or (limits and shopping.unpriced_items)
+        or shopping.weekly_total != preview.estimated_total
+        or shopping.unpriced_items != preview.unpriced_items
+    ):
+        raise HTTPException(409, "Изменились условия подбора. Подберите меню заново.")
+    db.commit()
+    return response

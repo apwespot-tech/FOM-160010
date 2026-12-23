@@ -263,8 +263,15 @@ class BatchEntryInput(EntryInput):
     meal: Meal
 
 
+class SuggestionInput(InputModel):
+    estimated_total: Annotated[Decimal, Field(ge=0, decimal_places=2, max_digits=36)]
+    budget: Money | None
+    unpriced_items: Annotated[int, Field(ge=0)]
+
+
 class BatchInput(InputModel):
     entries: Annotated[list[BatchEntryInput], Field(min_length=1, max_length=21)]
+    suggestion: SuggestionInput | None = None
 
     @model_validator(mode="after")
     def unique_slots(self) -> Self:

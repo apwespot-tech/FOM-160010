@@ -1,6 +1,41 @@
 name: mealbasket-kuzmin
 
 services:
+  ollama:
+    image: ollama/ollama:0.40.25
+    profiles: [ai]
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_HOST: "0.0.0.0:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        (
+          export OLLAMA_HOST=http://127.0.0.1:11434
+          until ollama list >/dev/null 2>&1; do sleep 1; done
+          if ! ollama show "$${OLLAMA_MODEL}" >/dev/null 2>&1; then
+            echo "Downloading $${OLLAMA_MODEL} into the project volume"
+            ollama pull "$${OLLAMA_MODEL}" >/dev/null 2>&1 || {
+              echo "Model download failed. Retry with ollama pull inside the container." >&2
+              exit 1
+            }
+          fi
+          echo "Ollama model ready: $${OLLAMA_MODEL}"
+        ) &
+        exec ollama serve
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "2"
+
   db:
     image: postgres:17-alpine
     environment:
@@ -21,6 +56,9 @@ services:
       target: api
     environment:
       DATABASE_URL: postgresql+psycopg://mealbasket:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/mealbasket
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
     depends_on:
       db:
         condition: service_healthy
@@ -47,3 +85,4 @@ services:
 
 volumes:
   postgres-data:
+  ollama-models:

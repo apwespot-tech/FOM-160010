@@ -147,9 +147,19 @@ export interface ShoppingList {
   over_budget: boolean
 }
 
-export interface MenuSuggestion {
-  entries: (EntryInput & { title: string })[]
+export interface ModelStatus {
+  model: string
+  status: 'ready' | 'missing' | 'offline'
+}
+
+export interface SuggestionEstimate {
   estimated_total: DecimalString
   budget: DecimalString | null
   unpriced_items: number
+}
+
+export interface MenuSuggestion extends SuggestionEstimate {
+  mode: 'rules' | 'ollama'
+  model: string | null
+  entries: (EntryInput & { title: string })[]
 }
