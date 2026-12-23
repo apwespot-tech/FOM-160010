@@ -448,7 +448,8 @@ p { line-height: 1.55; }
 .assistant-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; font-size: .8rem; }
 .assistant-status button { border: 0; padding: 3px 0; background: transparent; color: var(--green-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .assistant-run { justify-self: start; }
-.assistant-feedback { margin-top: 13px; font-size: .84rem; }
+.assistant-feedback { margin-top: 13px; font-size: .84rem; scroll-margin-top: 15px; }
+.assistant-feedback span { display: block; }
 .assistant-result { display: grid; gap: 11px; margin-top: 15px; }
 .suggestion-list { display: grid; gap: 4px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 10px; }
 .suggestion-list li { display: grid; align-items: baseline; grid-template-columns: 70px minmax(0, 1fr) max-content; gap: 5px 7px; padding: 7px 0; font-size: .8rem; }

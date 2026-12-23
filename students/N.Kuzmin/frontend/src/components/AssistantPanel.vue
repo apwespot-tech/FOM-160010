@@ -84,8 +84,8 @@ async function run() {
 
   try {
     await agent.runAgent({ tools: [], context: [], forwardedProps: {} }, {
-      onTextMessageContentEvent({ textMessageBuffer }) {
-        text.value = textMessageBuffer
+      onTextMessageContentEvent({ event }) {
+        text.value += event.delta
       },
       onCustomEvent({ event }) {
         if (event.name === 'menu_suggestion' && Array.isArray(event.value?.entries)) {
@@ -102,7 +102,7 @@ async function run() {
     running.value = false
     agent = null
     await nextTick()
-    feedback.value?.scrollIntoView({ block: 'nearest' })
+    feedback.value?.scrollIntoView({ block: 'start' })
   }
 }
 
