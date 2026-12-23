@@ -1,5 +1,6 @@
 import { session, setSession } from './session'
 import type {
+  CustomShoppingItem,
   EntryInput,
   Ingredient,
   IngredientInput,
@@ -153,6 +154,15 @@ export const api = {
   },
   shopping(start: string, signal?: AbortSignal) {
     return request<ShoppingList>(`/weeks/${start}/shopping`, { signal })
+  },
+  addCustomItem(start: string, name: string) {
+    return request<CustomShoppingItem>(`/weeks/${start}/shopping/custom-items`, { method: 'POST', body: { name } })
+  },
+  checkCustomItem(start: string, id: number, checked: boolean) {
+    return request<CustomShoppingItem>(`/weeks/${start}/shopping/custom-items/${id}`, { method: 'PATCH', body: { checked } })
+  },
+  removeCustomItem(start: string, id: number) {
+    return request<void>(`/weeks/${start}/shopping/custom-items/${id}`, { method: 'DELETE' })
   },
   setPurchased(start: string, ingredientId: number, purchased: boolean) {
     return request<ShoppingList>(`/weeks/${start}/shopping/${ingredientId}`, {

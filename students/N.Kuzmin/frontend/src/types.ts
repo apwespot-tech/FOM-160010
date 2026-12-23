@@ -123,17 +123,26 @@ export interface ShoppingItem {
   remaining_package_count: number
   purchased_package_count: number
   purchased_cost: DecimalString | null
+  purchased_unpriced: boolean
   sources: { recipe_title: string; servings: number; quantity: DecimalString }[]
+}
+
+export interface CustomShoppingItem {
+  id: number
+  name: string
+  checked: boolean
 }
 
 export interface ShoppingList {
   week_start: string
   budget: DecimalString | null
   items: ShoppingItem[]
+  custom_items: CustomShoppingItem[]
   estimated_total: DecimalString
   package_total: DecimalString
   purchased_total: DecimalString
   remaining_total: DecimalString
+  weekly_total: DecimalString
   unpriced_items: number
   over_budget: boolean
 }

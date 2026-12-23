@@ -10,3 +10,5 @@
 **/dist
 **/*.tsbuildinfo
 tests
+frontend/test-results
+frontend/playwright-report

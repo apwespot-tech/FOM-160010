@@ -15,3 +15,5 @@ dist/
 *.tsbuildinfo
 *.sqlite*
 *.db
+test-results/
+playwright-report/

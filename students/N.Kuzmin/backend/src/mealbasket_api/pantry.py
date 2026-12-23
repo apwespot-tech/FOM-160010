@@ -5,9 +5,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import joinedload
 
 from .calculations import converted_quantity
-from .catalog import owned_ingredients
+from .catalog import lock_ingredient
 from .dependencies import CurrentUser, Db
-from .models import PantryStock
+from .models import PantryStock, ShoppingPurchase
 from .schemas import PantryInput, PantryRead, RecordId
 
 router = APIRouter(prefix="/pantry", tags=["pantry"])
@@ -35,8 +35,23 @@ def list_pantry(db: Db, user: CurrentUser) -> list[PantryRead]:
 def put_pantry(
     ingredient_id: RecordId, payload: PantryInput, db: Db, user: CurrentUser
 ) -> PantryRead:
-    ingredient = owned_ingredients(db, user.id, {ingredient_id})[ingredient_id]
+    ingredient = lock_ingredient(db, user.id, ingredient_id)
     quantity = converted_quantity(payload.quantity, payload.unit, ingredient)
+    # Once a transfer has been written off by a correction, unchecking the
+    # original purchase must not remove a later, unrelated manual refill.
+    remaining = quantity
+    for batch in db.scalars(
+        select(ShoppingPurchase)
+        .where(
+            ShoppingPurchase.owner_id == user.id,
+            ShoppingPurchase.ingredient_id == ingredient_id,
+            ShoppingPurchase.stocked_quantity > 0,
+        )
+        .order_by(ShoppingPurchase.id.desc())
+        .with_for_update()
+    ):
+        batch.stocked_quantity = min(batch.stocked_quantity, remaining)
+        remaining -= batch.stocked_quantity
     if quantity == 0:
         db.execute(
             delete(PantryStock).where(

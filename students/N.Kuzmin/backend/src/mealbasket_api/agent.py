@@ -5,7 +5,12 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from mealbasket_core import PlannedRecipe, ShoppingResult, calculate_shopping
+from mealbasket_core import (
+    PlannedRecipe,
+    PurchaseSummary,
+    ShoppingResult,
+    calculate_shopping,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,9 +38,16 @@ def propose_menu(
     current: Sequence[Candidate],
     pantry: Mapping[int, Decimal],
     budget: Decimal | None,
+    purchases: Mapping[int, PurchaseSummary] | None = None,
 ) -> Proposal:
     preferred = _fill(
-        free_days, candidates, current, pantry, budget, prefer_variety=True
+        free_days,
+        candidates,
+        current,
+        pantry,
+        purchases or {},
+        budget,
+        prefer_variety=True,
     )
     if (
         budget is None
@@ -45,7 +57,13 @@ def propose_menu(
         return preferred
 
     cheaper = _fill(
-        free_days, candidates, current, pantry, budget, prefer_variety=False
+        free_days,
+        candidates,
+        current,
+        pantry,
+        purchases or {},
+        budget,
+        prefer_variety=False,
     )
     return cheaper if len(cheaper.choices) > len(preferred.choices) else preferred
 
@@ -55,6 +73,7 @@ def _fill(
     candidates: Sequence[Candidate],
     current: Sequence[Candidate],
     pantry: Mapping[int, Decimal],
+    purchases: Mapping[int, PurchaseSummary],
     budget: Decimal | None,
     *,
     prefer_variety: bool,
@@ -62,7 +81,7 @@ def _fill(
     planned = [entry.recipe for entry in current]
     repeats = Counter(entry.recipe_id for entry in current)
     choices: list[Choice] = []
-    shopping = calculate_shopping(planned, pantry, {}, budget)
+    shopping = calculate_shopping(planned, pantry, purchases, budget)
 
     for day in days:
         best: (
@@ -72,11 +91,13 @@ def _fill(
             | None
         ) = None
         for candidate in candidates:
-            trial = calculate_shopping([*planned, candidate.recipe], pantry, {}, budget)
+            trial = calculate_shopping(
+                [*planned, candidate.recipe], pantry, purchases, budget
+            )
             if budget is not None and (trial.over_budget or trial.unpriced_items):
                 continue
             frequency = repeats[candidate.recipe_id]
-            cost = trial.estimated_total
+            cost = trial.weekly_total
             first, second = (frequency, cost) if prefer_variety else (cost, frequency)
             rank = (trial.unpriced_items, first, second, candidate.recipe_id)
             if best is None or rank < best[0]:

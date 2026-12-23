@@ -89,7 +89,7 @@ async function apply() {
 
 <template>
   <BaseDialog title="Помощник меню" :busy="applying" @close="emit('close')">
-    <p class="muted dialog-intro">Подберите блюда на свободные дни с учётом бюджета, запасов и предпочтений этой недели.</p>
+    <p class="muted dialog-intro">Помощник выберет блюда из вашего каталога по правилам недели. Он учитывает предпочтения, запасы и уже оплаченные покупки.</p>
     <form class="form-stack" @submit.prevent="run">
       <div class="form-grid">
         <div class="field"><span>Приём пищи</span>
@@ -112,7 +112,7 @@ async function apply() {
         </li>
       </ul>
       <div class="assistant-estimate">
-        <span>Покупки на неделю</span><strong>{{ money(proposal.estimated_total) }}</strong>
+        <span>Всего за неделю с учётом покупок</span><strong>{{ money(proposal.estimated_total) }}</strong>
       </div>
       <small v-if="proposal.unpriced_items" class="muted">Часть продуктов пока без цены.</small>
       <button class="button primary" type="button" :disabled="running || applying" @click="apply">

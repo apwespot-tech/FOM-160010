@@ -133,3 +133,101 @@ def test_agent_streams_scoped_menu_with_budget_and_exclusions(
     ]
     assert {entry["recipe_id"] for entry in suggestion["entries"]} == {recipe_id}
     assert len(client.get(week_path, headers=headers).json()["entries"]) == 1
+
+
+@pytest.mark.integration
+def test_agent_counts_paid_packages_and_cooked_meals_once(client: TestClient) -> None:
+    auth = client.post(
+        "/api/auth/register",
+        json={"email": "paid-meals@example.com", "password": "a-local-test-password"},
+    ).json()
+    headers = {"Authorization": f"Bearer {auth['token']}"}
+    exclusions = [
+        item["id"] for item in client.get("/api/ingredients", headers=headers).json()
+    ]
+    rice = client.post(
+        "/api/ingredients",
+        headers=headers,
+        json={
+            "name": "Крупа по 10 г",
+            "unit": "g",
+            "price": "10",
+            "price_quantity": "10",
+        },
+    ).json()["id"]
+    recipe = client.post(
+        "/api/recipes",
+        headers=headers,
+        json={
+            "title": "Ужин",
+            "meal": "dinner",
+            "servings": 1,
+            "minutes": 10,
+            "instructions": ["Сварить."],
+            "ingredients": [{"ingredient_id": rice, "quantity": "10", "unit": "g"}],
+        },
+    ).json()["id"]
+    start = "2026-07-06"
+    week = f"/api/weeks/{start}"
+    slot = f"{week}/entries/{start}/dinner"
+    run = {
+        "threadId": "paid-week",
+        "runId": "preview",
+        "state": {"week_start": start, "meal": "dinner", "servings": 1},
+        "messages": [],
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
+    }
+
+    def suggest(budget: int):
+        settings = client.put(
+            f"{week}/settings",
+            headers=headers,
+            json={"budget": budget, "excluded_ingredient_ids": exclusions},
+        )
+        assert settings.status_code == 200
+        response = client.post("/api/agent", headers=headers, json=run)
+        assert response.status_code == 200
+        events = [
+            json.loads(line[6:])
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        return events[-2]["value"]
+
+    assert (
+        client.put(
+            slot, headers=headers, json={"recipe_id": recipe, "servings": 1}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.put(
+            f"{week}/shopping/{rice}", headers=headers, json={"purchased": True}
+        ).status_code
+        == 200
+    )
+    assert not suggest(10)["entries"]
+    assert len(suggest(20)["entries"]) == 1
+    assert (
+        client.put(f"{slot}/cooked", headers=headers, json={"cooked": True}).status_code
+        == 200
+    )
+    assert not suggest(10)["entries"]
+    proposal = suggest(20)
+    assert len(proposal["entries"]) == 1
+    entries = [
+        {k: v for k, v in row.items() if k != "title"} for row in proposal["entries"]
+    ]
+    assert (
+        client.post(
+            f"{week}/entries/batch", headers=headers, json={"entries": entries}
+        ).status_code
+        == 200
+    )
+    shopping = client.get(f"{week}/shopping", headers=headers).json()
+    assert (
+        Decimal(proposal["estimated_total"]) == Decimal(shopping["weekly_total"]) == 20
+    )
+    assert not shopping["over_budget"]

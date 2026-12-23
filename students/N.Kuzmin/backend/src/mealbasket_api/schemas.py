@@ -313,6 +313,22 @@ class PurchaseInput(InputModel):
     purchased: Annotated[bool, Field(strict=True)]
 
 
+class CustomItemInput(InputModel):
+    name: IngredientName
+
+
+class CustomItemUpdate(InputModel):
+    checked: Annotated[bool, Field(strict=True)]
+
+
+class CustomItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    checked: bool
+
+
 class ShoppingSourceRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -341,6 +357,7 @@ class ShoppingItemRead(BaseModel):
     remaining_package_count: int
     purchased_package_count: int
     purchased_cost: Decimal | None
+    purchased_unpriced: bool
     sources: list[ShoppingSourceRead]
 
 
@@ -348,9 +365,11 @@ class ShoppingRead(BaseModel):
     week_start: date
     budget: Decimal | None
     items: list[ShoppingItemRead]
+    custom_items: list[CustomItemRead]
     estimated_total: Decimal
     package_total: Decimal
     purchased_total: Decimal
     remaining_total: Decimal
+    weekly_total: Decimal
     unpriced_items: int
     over_budget: bool

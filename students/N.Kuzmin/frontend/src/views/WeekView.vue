@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowRight, ChevronDown, CookingPot, Copy, LoaderCircle, Minus, Plus, Sparkles, Trash2, TriangleAlert, Undo2, Wallet, X } from '@lucide/vue'
+import { ArrowRight, ChevronDown, CookingPot, Copy, LoaderCircle, Minus, Plus, Sparkles, Trash2, Undo2, Wallet, X } from '@lucide/vue'
 import { ApiError, api, errorMessage } from '../api'
 import { dateIso, dateLabel, useWeekDate, weekDates } from '../dates'
 import { approxMoney, mealLabels, meals, money, numberText, plural, servingsText } from '../format'
 import type { Ingredient, Meal, MenuEntry, RecipeDetails, WeekPlan } from '../types'
 import { useResource } from '../useResource'
 import MealIcon from '../components/MealIcon.vue'
+import MealWarnings from '../components/MealWarnings.vue'
 import MealEditor from '../components/MealEditor.vue'
 import PageNotice from '../components/PageNotice.vue'
 import WeekPicker from '../components/WeekPicker.vue'
@@ -27,7 +28,8 @@ const editingMeal = ref<Meal | null>(null)
 const showSettings = ref(false)
 const showAssistant = ref(false)
 const nutritionPeriod = ref<'day' | 'week'>('day')
-const kcalTarget = ref(localStorage.getItem('mealbasket-kcal-target') ?? '')
+const kcalTargetKey = `mealbasket-kcal-target:${session.value?.user.id}`
+const kcalTarget = ref(localStorage.getItem(kcalTargetKey) ?? '')
 const householdSize = ref(session.value?.user.household_size ?? 1)
 const householdSaving = ref(false)
 const copySource = ref('')
@@ -109,7 +111,7 @@ watch(() => (plan.value?.entries ?? []).map((entry) => `${entry.recipe.id}:${ent
   }
 }, { immediate: true })
 
-watch(kcalTarget, (value) => localStorage.setItem('mealbasket-kcal-target', value))
+watch(kcalTarget, (value) => localStorage.setItem(kcalTargetKey, value))
 watch(() => session.value?.user.household_size, (size) => { householdSize.value = size ?? 1 })
 
 async function saveHousehold() {
@@ -426,7 +428,7 @@ function sourceDayLabel(date: string) {
                     <button class="slot-text-action danger-action" type="button" :disabled="slotFor(date, meal)!.cooked || Boolean(busySlot)" @click="deleteEntry(slotFor(date, meal)!)"><X :size="15" /> Удалить</button>
                   </div>
                   <button class="slot-text-action cook-action" type="button" :disabled="Boolean(busySlot)" @click="setCooked(slotFor(date, meal)!)"><Undo2 v-if="slotFor(date, meal)!.cooked" :size="16" /><CookingPot v-else :size="16" />{{ slotFor(date, meal)!.cooked ? 'Отменить приготовление' : 'Приготовлено' }}</button>
-                  <p v-for="violation in plan.violations.filter((item) => item.entry_id === slotFor(date, meal)!.id)" :key="violation.reason" class="meal-warning"><TriangleAlert :size="14" />{{ violation.reason === 'diet' ? 'Диета' : 'Исключённый продукт' }}</p>
+                  <MealWarnings :entry-id="slotFor(date, meal)!.id" :violations="plan.violations" />
               </article>
               <button v-else type="button" class="menu-slot menu-slot-empty" :class="{ 'menu-slot-today': date === today, 'menu-slot-drop-target': dragTarget === `${date}-${meal}` }" :style="{ gridColumn: dayIndex + 2, gridRow: mealIndex + 2 }" :aria-label="`Добавить ${mealLabels[meal].toLowerCase()} на ${sourceDayLabel(date)}`" :title="`Добавить ${mealLabels[meal].toLowerCase()}`" :disabled="Boolean(busySlot)" @click="editSlot(date, meal)" @dragover="dragOver($event, date, meal)" @drop.prevent="dropEntry(date, meal)"><Plus :size="23" /><span class="sr-only">Добавить {{ mealLabels[meal].toLowerCase() }}</span></button>
             </template>
@@ -451,6 +453,7 @@ function sourceDayLabel(date: string) {
                     <button class="button small danger" type="button" :disabled="slotFor(selectedDate, meal)!.cooked || Boolean(busySlot)" @click="deleteEntry(slotFor(selectedDate, meal)!)">Удалить</button>
                   </div>
                   <button class="slot-text-action cook-action" type="button" :disabled="Boolean(busySlot)" @click="setCooked(slotFor(selectedDate, meal)!)"><Undo2 v-if="slotFor(selectedDate, meal)!.cooked" :size="16" /><CookingPot v-else :size="16" />{{ slotFor(selectedDate, meal)!.cooked ? 'Отменить приготовление' : 'Приготовлено' }}</button>
+                  <MealWarnings :entry-id="slotFor(selectedDate, meal)!.id" :violations="plan.violations" />
                 </template>
                 <button v-else type="button" class="slot-add" @click="editSlot(selectedDate, meal)"><Plus :size="15" /> Добавить блюдо</button>
               </div>
@@ -464,7 +467,7 @@ function sourceDayLabel(date: string) {
             <template v-if="plan.budget !== null">
               <strong class="budget-amount">{{ money(plan.budget) }}</strong>
               <div class="budget-progress"><span>Потрачено по упаковкам</span><strong>{{ money(basket?.purchased_total ?? 0) }} / {{ money(plan.budget) }}</strong><progress :value="purchasedProgress" max="100" aria-label="Доля потраченного бюджета по упаковкам" /></div>
-              <p v-if="basket?.over_budget" class="over-budget-text">Корзина по упаковкам превышает лимит.</p>
+              <p v-if="basket?.over_budget" class="over-budget-text">Расходы с учётом оставшихся покупок превышают лимит.</p>
             </template>
             <p v-else class="muted">Лимит расходов не задан.</p>
             <button class="button secondary budget-set-button" type="button" @click="showSettings = true">{{ plan.budget === null ? 'Задать лимит' : 'Изменить бюджет и ограничения' }}</button>
@@ -474,7 +477,7 @@ function sourceDayLabel(date: string) {
             <div class="panel-heading"><h2>Пищевая ценность</h2><div class="segmented nutrition-switch" role="group" aria-label="Период пищевой ценности"><button type="button" :aria-pressed="nutritionPeriod === 'day'" @click="nutritionPeriod = 'day'">День</button><button type="button" :aria-pressed="nutritionPeriod === 'week'" @click="nutritionPeriod = 'week'">Неделя</button></div></div>
             <p v-if="nutritionPeriod === 'day'" class="nutrition-date">{{ dateLabel(selectedDate, { weekday: 'long', day: 'numeric', month: 'long' }) }}</p>
             <form class="household-setting" @submit.prevent="saveHousehold"><label><span>Сколько человек</span><input v-model.number="householdSize" type="number" min="1" max="100" required :disabled="householdSaving" /></label><button class="button small secondary" type="submit" :disabled="householdSaving || householdSize === (session?.user.household_size ?? 1)">Сохранить</button></form>
-            <label class="kcal-target"><span>Цель, ккал на человека {{ nutritionPeriod === 'week' ? 'в неделю' : 'в день' }}</span><input v-model="kcalTarget" type="number" min="1" max="100000" step="50" placeholder="например, 2000 ккал" /></label>
+            <label class="kcal-target"><span>Цель, ккал на человека в день</span><input v-model="kcalTarget" type="number" min="1" max="100000" step="50" placeholder="например, 2000 ккал" /></label>
             <template v-if="selectedNutrition">
               <div class="nutrient-energy"><strong>{{ numberText(selectedNutrition.kcal) }}</strong><span>ккал на человека</span></div>
               <div v-if="nutritionTarget" class="nutrition-progress"><span>{{ numberText(nutritionTarget) }} {{ nutritionPeriod === 'week' ? 'цель недели' : 'цель дня' }}</span><progress :value="nutritionProgress" max="100" aria-label="Доля цели по калориям" /></div>

@@ -61,6 +61,18 @@ class ShoppingSource:
 
 
 @dataclass(frozen=True, slots=True)
+class PurchaseSummary:
+    """Amounts paid this week, including packages no longer on hand."""
+
+    ingredient: IngredientSpec
+    quantity: Decimal
+    available: Decimal
+    package_count: int
+    cost: Decimal | None
+    unpriced: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ShoppingItem:
     ingredient_id: int
     name: str
@@ -79,6 +91,7 @@ class ShoppingItem:
     remaining_package_count: int
     purchased_package_count: int
     purchased_cost: Decimal | None
+    purchased_unpriced: bool
     sources: tuple[ShoppingSource, ...]
 
 
@@ -89,6 +102,7 @@ class ShoppingResult:
     package_total: Decimal
     purchased_total: Decimal
     remaining_total: Decimal
+    weekly_total: Decimal
     unpriced_items: int
     over_budget: bool
 
@@ -153,6 +167,23 @@ def _round_half_up(value: Fraction, places: int) -> Decimal:
     return Decimal(f"{signed}e-{places}")
 
 
+def cooking_quantities(
+    recipe: PlannedRecipe,
+    cooked: Sequence[PlannedRecipe],
+    consumed: Mapping[int, Decimal],
+) -> dict[int, Decimal]:
+    """Charge the difference to the cumulative requirement at stock precision."""
+    totals = _ingredient_totals([*cooked, recipe])
+    amounts: dict[int, Decimal] = {}
+    for line in recipe.ingredients:
+        key = line.ingredient.id
+        target = Decimal(ceil(totals[key].quantity * 1000)).scaleb(-3)
+        amount = target - consumed.get(key, Decimal(0))
+        if amount > 0:
+            amounts[key] = amount
+    return amounts
+
+
 def _cost(ingredient: IngredientSpec, quantity: Decimal) -> Decimal | None:
     if not quantity:
         return _ZERO_COST
@@ -175,6 +206,8 @@ def _package_count(ingredient: IngredientSpec, quantity: Decimal) -> int:
 
 
 def _package_cost(ingredient: IngredientSpec, count: int) -> Decimal | None:
+    if not count:
+        return _ZERO_COST
     if ingredient.price is None:
         return None
     return _round_half_up(Fraction(ingredient.price) * count, 2)
@@ -190,12 +223,24 @@ def _shopping_item(
     ingredient: IngredientSpec,
     amount: Fraction,
     stock: Decimal,
-    purchased: Decimal,
+    purchased: Decimal | PurchaseSummary,
     sources: tuple[ShoppingSource, ...],
 ) -> ShoppingItem:
     applied_stock = min(amount, Fraction(stock))
     to_buy = Decimal(ceil(amount - applied_stock))
-    remaining = max(Decimal(0), to_buy - purchased)
+    if isinstance(purchased, PurchaseSummary):
+        quantity = purchased.quantity
+        available = purchased.available
+        bought_count = purchased.package_count
+        paid = purchased.cost
+        unpriced = purchased.unpriced
+    else:
+        # A quantity alone represents an available purchase at the current price.
+        quantity = available = purchased
+        bought_count = _package_count(ingredient, quantity)
+        paid = _package_cost(ingredient, bought_count)
+        unpriced = to_buy > 0 and paid is None
+    remaining = Decimal(max(0, ceil(amount - applied_stock - Fraction(available))))
     package_count = _package_count(ingredient, to_buy)
     remaining_package_count = _package_count(ingredient, remaining)
     package_quantity = ingredient.price_quantity * package_count
@@ -206,8 +251,8 @@ def _shopping_item(
         required=_round_half_up(amount, 3),
         in_pantry=_round_half_up(applied_stock, 3),
         to_buy=to_buy,
-        purchased_quantity=purchased,
-        purchased=to_buy > 0 and not remaining,
+        purchased_quantity=quantity,
+        purchased=to_buy > 0 and quantity > 0 and not remaining,
         remaining=remaining,
         estimated_cost=_cost(ingredient, to_buy),
         remaining_cost=_package_cost(ingredient, remaining_package_count),
@@ -215,8 +260,9 @@ def _shopping_item(
         package_quantity=package_quantity,
         package_cost=_package_cost(ingredient, package_count),
         remaining_package_count=remaining_package_count,
-        purchased_package_count=_package_count(ingredient, purchased),
-        purchased_cost=_package_cost(ingredient, _package_count(ingredient, purchased)),
+        purchased_package_count=bought_count,
+        purchased_cost=paid,
+        purchased_unpriced=unpriced,
         sources=sources,
     )
 
@@ -224,12 +270,16 @@ def _shopping_item(
 def calculate_shopping(
     recipes: Sequence[PlannedRecipe],
     pantry: Mapping[int, Decimal],
-    purchased: Mapping[int, Decimal],
+    purchased: Mapping[int, Decimal | PurchaseSummary],
     budget: Decimal | None = None,
 ) -> ShoppingResult:
-    """Apply canonical stock and budget to the exact total quantity needed per ingredient."""
+    """Pantry excludes the part of this week's purchases still available."""
+    totals = _ingredient_totals(recipes)
+    for key, purchase in purchased.items():
+        if isinstance(purchase, PurchaseSummary) and key not in totals:
+            totals[key] = _IngredientTotal(purchase.ingredient, Fraction(), ())
     amounts = sorted(
-        _ingredient_totals(recipes).values(),
+        totals.values(),
         key=lambda row: (row.ingredient.name.casefold(), row.ingredient.id),
     )
     items = tuple(
@@ -246,14 +296,20 @@ def calculate_shopping(
     package_total = _priced_total(item.package_cost for item in items)
     purchased_total = _priced_total(item.purchased_cost for item in items)
     remaining_total = _priced_total(item.remaining_cost for item in items)
+    weekly_total = _priced_total((purchased_total, remaining_total))
     return ShoppingResult(
         items=items,
         estimated_total=estimated_total,
         package_total=package_total,
         purchased_total=purchased_total,
         remaining_total=remaining_total,
-        unpriced_items=sum(item.estimated_cost is None for item in items),
-        over_budget=budget is not None and package_total > budget,
+        weekly_total=weekly_total,
+        unpriced_items=sum(
+            item.purchased_unpriced
+            or (item.remaining > 0 and item.remaining_cost is None)
+            for item in items
+        ),
+        over_budget=budget is not None and weekly_total > budget,
     )
 
 

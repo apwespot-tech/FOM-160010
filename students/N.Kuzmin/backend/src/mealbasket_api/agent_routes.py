@@ -20,11 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from mealbasket_api.agent import Candidate, propose_menu
-from mealbasket_api.calculations import pantry_quantities, planned_recipe
+from mealbasket_api.calculations import planned_recipe
 from mealbasket_api.catalog import accepted_diets
 from mealbasket_api.dependencies import CurrentUser, Db
 from mealbasket_api.models import Recipe, RecipeIngredient
 from mealbasket_api.schemas import InputModel, Meal, Servings, WeekStart
+from mealbasket_api.shopping import shopping_inputs
 from mealbasket_api.weeks import load_week
 
 router = APIRouter()
@@ -94,13 +95,14 @@ def run_agent(run: RunAgentInput, db: Db, user: CurrentUser) -> StreamingRespons
         )
         for entry in week.entries
     ]
-    pantry = pantry_quantities(db, user.id)
+    pantry, purchases = shopping_inputs(db, user.id, state.week_start, week)
     db.rollback()
     proposal = propose_menu(
         free_days=free_days,
         candidates=candidates,
         current=current,
         pantry=pantry,
+        purchases=purchases,
         budget=week.budget,
     )
     suggestion = MenuSuggestion(
@@ -114,7 +116,7 @@ def run_agent(run: RunAgentInput, db: Db, user: CurrentUser) -> StreamingRespons
             )
             for day, candidate in proposal.choices
         ],
-        estimated_total=proposal.shopping.estimated_total,
+        estimated_total=proposal.shopping.weekly_total,
         budget=week.budget,
         unpriced_items=proposal.shopping.unpriced_items,
     )

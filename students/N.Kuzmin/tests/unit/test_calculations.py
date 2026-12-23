@@ -6,11 +6,13 @@ from mealbasket_core import (
     IngredientSpec,
     Nutrition,
     PlannedRecipe,
+    PurchaseSummary,
     RecipeLine,
     Unit,
     calculate_nutrition,
     calculate_shopping,
     convert_quantity,
+    cooking_quantities,
 )
 
 
@@ -80,6 +82,31 @@ def test_fractional_servings_do_not_round_each_meal_up() -> None:
 
     assert item.required == item.to_buy == Decimal(2)
     assert item.estimated_cost == Decimal("50.00")
+
+
+def test_cooking_distributes_rounding_over_repeated_portions() -> None:
+    rice = IngredientSpec(1, "Рис", Unit.G)
+    portion = PlannedRecipe(1, 3, [RecipeLine(rice, Decimal("0.1"), Unit.KG)])
+    consumed = {1: Decimal(0)}
+    for index, expected in enumerate(("33.334", "33.333", "33.333")):
+        charge = cooking_quantities(portion, [portion] * index, consumed)
+        assert charge[1] == Decimal(expected)
+        consumed[1] += charge[1]
+    assert consumed[1] == 100
+
+
+def test_spending_and_remaining_are_independent_of_current_packaging() -> None:
+    rice = IngredientSpec(1, "Рис", Unit.G, Decimal(7), Decimal(300))
+    history = PurchaseSummary(rice, Decimal(500), Decimal(400), 1, Decimal(10))
+    recipe = PlannedRecipe(1, 1, [RecipeLine(rice, Decimal(700), Unit.G)])
+    result = calculate_shopping([recipe], {}, {1: history}, budget=Decimal(16))
+    assert result.purchased_total == 10
+    assert result.remaining_total == 7
+    assert result.weekly_total == 17 and result.over_budget
+    assert result.items[0].remaining == 300
+    without_recipe = calculate_shopping([], {}, {1: history}, budget=Decimal(9))
+    assert without_recipe.weekly_total == 10 and without_recipe.over_budget
+    assert not without_recipe.items[0].sources
 
 
 def test_excess_pantry_covers_the_entire_requirement() -> None:

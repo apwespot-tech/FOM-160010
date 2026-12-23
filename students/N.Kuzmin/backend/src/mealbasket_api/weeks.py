@@ -1,14 +1,14 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_CEILING, Decimal
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, status
-from mealbasket_core import PlannedRecipe, Unit, calculate_nutrition
+from mealbasket_core import PlannedRecipe, calculate_nutrition, cooking_quantities
 from sqlalchemy import case, delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
-from .calculations import converted_quantity, planned_recipe
+from .calculations import planned_recipe
 from .catalog import accepted_diets, owned_ingredients, owned_recipe
 from .dependencies import CurrentUser, Db
 from .models import (
@@ -48,6 +48,16 @@ class LoadedWeek:
 
     def planned_recipes(self) -> list[PlannedRecipe]:
         return [planned_recipe(entry.recipe, entry.servings) for entry in self.entries]
+
+    def consumed_quantities(self) -> dict[int, Decimal]:
+        totals: dict[int, Decimal] = {}
+        for entry in self.entries:
+            for key, value in (entry.consumed or {}).items():
+                ingredient_id = int(key)
+                totals[ingredient_id] = totals.get(ingredient_id, Decimal(0)) + Decimal(
+                    value
+                )
+        return totals
 
 
 def load_week(db: Session, owner_id: int, week_start: date) -> LoadedWeek:
@@ -333,14 +343,16 @@ def set_cooked(
     db.scalar(select(Recipe.id).where(Recipe.id == entry.recipe_id).with_for_update())
     if payload.cooked:
         recipe = owned_recipe(db, user.id, entry.recipe_id)
-        amounts = {
-            line.ingredient_id: (
-                converted_quantity(line.quantity, Unit(line.unit), line.ingredient)
-                * Decimal(entry.servings)
-                / Decimal(recipe.servings)
-            ).quantize(Decimal("0.001"), rounding=ROUND_CEILING)
-            for line in recipe.ingredients
-        }
+        week = load_week(db, user.id, week_start)
+        amounts = cooking_quantities(
+            planned_recipe(recipe, entry.servings),
+            [
+                planned_recipe(row.recipe, row.servings)
+                for row in week.entries
+                if row.consumed is not None
+            ],
+            week.consumed_quantities(),
+        )
         stocks = {
             stock.ingredient_id: stock
             for stock in db.scalars(
@@ -356,8 +368,11 @@ def set_cooked(
         missing = [
             line.ingredient.name
             for line in recipe.ingredients
-            if line.ingredient_id not in stocks
-            or stocks[line.ingredient_id].quantity < amounts[line.ingredient_id]
+            if line.ingredient_id in amounts
+            and (
+                line.ingredient_id not in stocks
+                or stocks[line.ingredient_id].quantity < amounts[line.ingredient_id]
+            )
         ]
         if missing:
             raise HTTPException(

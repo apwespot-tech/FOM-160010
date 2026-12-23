@@ -54,6 +54,11 @@ jobs:
           docker compose --env-file "$RUNNER_TEMP/mealbasket.env" up --build --wait --wait-timeout 90
           curl --fail-with-body --silent --show-error http://127.0.0.1:8080/api/health
           curl --fail-with-body --silent --show-error http://127.0.0.1:8080/ -o /dev/null
+      - name: Test account isolation and mobile menu in Chromium
+        working-directory: students/N.Kuzmin/frontend
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
       - name: Collect logs and stop Compose
         if: always()
         run: |

@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Numeric,
     String,
@@ -262,13 +263,44 @@ class ShoppingPurchase(Base):
             ondelete="CASCADE",
         ),
         Index("ix_shopping_purchases_owner_ingredient", "owner_id", "ingredient_id"),
+        Index("ix_shopping_purchases_owner_week", "owner_id", "week_start"),
         CheckConstraint("quantity > 0", name="ck_shopping_purchases_quantity"),
+        CheckConstraint("package_size > 0", name="ck_purchase_package_size"),
+        CheckConstraint("package_price >= 0", name="ck_purchase_package_price"),
+        CheckConstraint(
+            "stocked_quantity BETWEEN 0 AND quantity", name="ck_purchase_stocked"
+        ),
     )
 
-    owner_id: Mapped[int] = mapped_column(primary_key=True)
-    week_start: Mapped[date] = mapped_column(Date, primary_key=True)
-    ingredient_id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    owner_id: Mapped[int]
+    week_start: Mapped[date] = mapped_column(Date)
+    ingredient_id: Mapped[int]
+    package_size: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    package_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     quantity: Mapped[Decimal] = mapped_column(Numeric(22, 3))
     stocked_quantity: Mapped[Decimal] = mapped_column(
         Numeric(22, 3), server_default="0"
     )
+    ingredient: Mapped[Ingredient] = relationship(viewonly=True)
+
+
+class CustomShoppingItem(Base):
+    __tablename__ = "custom_shopping_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_id", "week_start"],
+            ["menu_weeks.owner_id", "menu_weeks.week_start"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_custom_shopping_items_week", "owner_id", "week_start"),
+        CheckConstraint(
+            "length(btrim(name)) > 0", name="ck_custom_shopping_items_name"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int]
+    week_start: Mapped[date] = mapped_column(Date)
+    name: Mapped[str] = mapped_column(String(120))
+    checked: Mapped[bool] = mapped_column(server_default="false")

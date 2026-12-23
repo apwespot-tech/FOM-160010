@@ -428,7 +428,8 @@ p { line-height: 1.55; }
 .meal-title { width: fit-content; color: var(--green-dark); font-size: .9rem; font-weight: 850; overflow-wrap: anywhere; }
 .meal-title:hover { text-decoration: underline; text-underline-offset: .16em; }
 .meal-copy small { font-size: .73rem; }
-.meal-warning { grid-column: 2 / -1; display: flex; align-items: center; gap: 5px; font-size: .75rem; color: var(--rust); }
+.meal-warning { display: flex; align-items: center; gap: 5px; font-size: .8rem; color: var(--rust); }
+.meal-warning svg { flex: none; }
 .planner-aside { display: grid; gap: 12px; }
 .budget-panel, .nutrition-panel { padding: 14px 16px; }
 .budget-panel .panel-heading .icon-button { min-height: 34px; min-width: 34px; }

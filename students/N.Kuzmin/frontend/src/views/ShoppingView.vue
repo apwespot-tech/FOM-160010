@@ -4,19 +4,18 @@ import { ArrowRight, Check, CircleCheck, Clipboard, LoaderCircle, Plus, Printer,
 import { api, errorMessage } from '../api'
 import { useWeekDate } from '../dates'
 import { money, plural, quantityText, servingsText } from '../format'
-import type { ShoppingItem } from '../types'
+import type { CustomShoppingItem, ShoppingItem } from '../types'
 import { useResource } from '../useResource'
 import PageNotice from '../components/PageNotice.vue'
 import WeekPicker from '../components/WeekPicker.vue'
 
-interface CustomItem { id: string; name: string; checked: boolean }
 const { weekStart, changeWeek } = useWeekDate()
 const { data: shopping, loading, error, reload } = useResource((signal) => api.shopping(weekStart.value, signal))
-const pending = ref<number | null>(null)
+const pending = ref<number | 'custom' | null>(null)
 const actionError = ref('')
 const feedback = ref('')
 const customName = ref('')
-const customItems = ref<CustomItem[]>(readCustomItems(weekStart.value))
+const customItems = computed(() => shopping.value?.custom_items ?? [])
 const groups = computed(() => {
   const items = shopping.value?.items ?? []
   return [
@@ -31,19 +30,7 @@ const itemProgress = computed(() => {
   const total = todoCount.value + boughtCount.value
   return total ? Math.round(boughtCount.value / total * 100) : 0
 })
-watch(weekStart, () => { actionError.value = ''; feedback.value = '' })
-watch(weekStart, (value) => { customItems.value = readCustomItems(value) })
-watch([weekStart, customItems], ([start, value]) => {
-  localStorage.setItem(`mealbasket-custom-shopping:${start}`, JSON.stringify(value))
-}, { deep: true })
-
-function readCustomItems(start: string): CustomItem[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(`mealbasket-custom-shopping:${start}`) ?? '[]')
-    return Array.isArray(saved) ? saved.filter((item): item is CustomItem =>
-      typeof item?.id === 'string' && typeof item?.name === 'string' && typeof item?.checked === 'boolean') : []
-  } catch { return [] }
-}
+watch(weekStart, () => { actionError.value = ''; feedback.value = ''; customName.value = '' })
 
 function category(name: string): string {
   const value = name.toLocaleLowerCase('ru')
@@ -99,11 +86,33 @@ async function toggle(item: ShoppingItem, purchased: boolean) {
   }
 }
 
-function addCustomItem() {
+async function saveCustomItem(item?: CustomShoppingItem, remove = false) {
   const name = customName.value.trim()
-  if (!name) return
-  customItems.value.push({ id: crypto.randomUUID(), name, checked: false })
-  customName.value = ''
+  if ((!item && !name) || !shopping.value || pending.value !== null) return
+  const start = weekStart.value
+  pending.value = 'custom'
+  actionError.value = ''
+  feedback.value = ''
+  try {
+    let updated: CustomShoppingItem[]
+    if (!item) {
+      const added = await api.addCustomItem(start, name)
+      updated = [...customItems.value, added]
+    } else if (remove) {
+      await api.removeCustomItem(start, item.id)
+      updated = customItems.value.filter(row => row.id !== item.id)
+    } else {
+      const saved = await api.checkCustomItem(start, item.id, !item.checked)
+      updated = customItems.value.map(row => row.id === saved.id ? saved : row)
+    }
+    if (weekStart.value !== start) return
+    shopping.value = { ...shopping.value, custom_items: updated }
+    if (!item) customName.value = ''
+  } catch (cause) {
+    if (weekStart.value === start) actionError.value = errorMessage(cause)
+  } finally {
+    pending.value = null
+  }
 }
 
 function copyList() {
@@ -129,22 +138,23 @@ function printList() {
     </header>
     <PageNotice v-if="loading || error" :loading="loading" :error="error" text="Собираем список…" @retry="reload" />
     <template v-else-if="shopping">
+      <p v-if="actionError" class="error-message" role="alert">{{ actionError }}</p>
       <div v-if="!shopping.items.length && !customItems.length" class="empty-state">
         <span class="empty-icon"><ShoppingBasket :size="28" :stroke-width="1.6" /></span>
         <h2>Покупок пока нет</h2><p>Добавьте блюда в меню недели или свою позицию. Отметьте, что уже есть дома, и мы вычтем это из списка.</p>
         <RouterLink class="button primary" :to="{ name: 'week', query: { week: weekStart } }">Открыть меню <ArrowRight :size="17" /></RouterLink>
-        <form class="custom-item-form shopping-empty-custom" @submit.prevent="addCustomItem">
+        <form class="custom-item-form shopping-empty-custom" @submit.prevent="saveCustomItem()">
           <label class="sr-only" for="custom-shopping-empty">Своя позиция</label>
-          <input id="custom-shopping-empty" v-model="customName" maxlength="120" required placeholder="Добавить свою позицию" />
-          <button type="submit" class="button primary"><Plus :size="17" /> Добавить</button>
+          <input id="custom-shopping-empty" v-model="customName" :disabled="pending !== null" maxlength="120" required placeholder="Добавить свою позицию" />
+          <button type="submit" class="button primary" :disabled="pending !== null"><Plus :size="17" /> Добавить</button>
         </form>
       </div>
       <template v-else>
         <div class="shopping-actions">
-          <form class="custom-item-form" @submit.prevent="addCustomItem">
+          <form class="custom-item-form" @submit.prevent="saveCustomItem()">
             <label class="sr-only" for="custom-shopping-item">Своя позиция</label>
-            <input id="custom-shopping-item" v-model="customName" maxlength="120" required placeholder="Добавить свою позицию" />
-            <button type="submit" class="button primary"><Plus :size="17" /> Добавить</button>
+            <input id="custom-shopping-item" v-model="customName" :disabled="pending !== null" maxlength="120" required placeholder="Добавить свою позицию" />
+            <button type="submit" class="button primary" :disabled="pending !== null"><Plus :size="17" /> Добавить</button>
           </form>
           <div class="shopping-tools">
             <button type="button" class="button secondary" @click="copyList"><Clipboard :size="17" /> Копировать список</button>
@@ -153,7 +163,6 @@ function printList() {
         </div>
         <div class="shopping-layout">
           <div class="shopping-groups">
-            <p v-if="actionError" class="error-message" role="alert">{{ actionError }}</p>
             <p v-if="feedback" class="inline-success" role="status">{{ feedback }}</p>
             <div v-if="!todoCount" class="shopping-complete" role="status"><CircleCheck :size="21" /> Всё необходимое куплено или есть дома.</div>
             <section v-for="group in groups.filter((group) => group.items.length)" :key="group.key" class="panel shopping-group" :class="`group-${group.key}`" :aria-label="group.name">
@@ -172,7 +181,10 @@ function printList() {
                     <span v-else class="shopping-stock-icon" aria-hidden="true"><Check :size="17" /></span>
                     <div class="shopping-item-copy">
                       <strong>{{ item.name }}</strong>
-                      <span v-if="group.key === 'done'" class="stock-reconciliation">Куплено {{ item.purchased_package_count }} уп. · {{ quantityText(item.purchased_quantity, item.unit) }}</span>
+                      <span v-if="group.key === 'done'" class="stock-reconciliation">
+                        Куплено {{ item.purchased_package_count }} уп. · {{ quantityText(item.purchased_quantity, item.unit) }}
+                        <template v-if="item.purchased_unpriced && item.purchased_cost !== null"> · часть цен неизвестна</template>
+                      </span>
                       <span v-else-if="group.key === 'todo'" class="stock-reconciliation">Нужно {{ quantityText(item.required, item.unit) }} · учтено {{ quantityText(Math.max(0, Number(item.required) - Number(item.remaining)), item.unit) }} · купить {{ quantityText(item.remaining, item.unit) }}</span>
                       <span v-else class="stock-reconciliation">Учтено {{ quantityText(item.in_pantry, item.unit) }}</span>
                       <details v-if="item.sources.length" class="shopping-sources">
@@ -194,8 +206,8 @@ function printList() {
             <section v-if="customItems.length" class="panel shopping-group">
               <header class="panel-heading"><h2>Свои позиции</h2><span class="group-count">{{ customItems.length }}</span></header>
               <ul><li v-for="item in customItems" :key="item.id" class="custom-shopping-row" :class="{ 'row-done': item.checked }">
-                <button type="button" class="shopping-check" :class="{ checked: item.checked }" :aria-pressed="item.checked" :aria-label="item.checked ? `Снять отметку: ${item.name}` : `Отметить покупку: ${item.name}`" @click="item.checked = !item.checked"><Check v-if="item.checked" :size="17" /></button>
-                <span>{{ item.name }}</span><button type="button" class="icon-button remove-custom" :aria-label="`Удалить ${item.name}`" @click="customItems = customItems.filter((row) => row.id !== item.id)">×</button>
+                  <button type="button" class="shopping-check" :class="{ checked: item.checked }" :aria-pressed="item.checked" :aria-label="item.checked ? `Снять отметку: ${item.name}` : `Отметить покупку: ${item.name}`" :disabled="pending !== null" @click="saveCustomItem(item)"><Check v-if="item.checked" :size="17" /></button>
+                  <span>{{ item.name }}</span><button type="button" class="icon-button remove-custom" :aria-label="`Удалить ${item.name}`" :disabled="pending !== null" @click="saveCustomItem(item, true)">×</button>
               </li></ul>
             </section>
           </div>
@@ -204,13 +216,14 @@ function printList() {
               <div class="panel-heading"><h2><Wallet :size="19" :stroke-width="1.7" /> К оплате</h2></div>
               <strong class="basket-total">{{ money(shopping.remaining_total) }}</strong>
               <dl class="basket-breakdown">
-                <div><dt>Всего по упаковкам</dt><dd>{{ money(shopping.package_total) }}</dd></div>
+                <div><dt>Всего за неделю</dt><dd>{{ money(shopping.weekly_total) }}</dd></div>
                 <div><dt>По рецептам без остатков упаковок</dt><dd>{{ money(shopping.estimated_total) }}</dd></div>
                 <div><dt>Куплено на</dt><dd>{{ money(shopping.purchased_total) }}</dd></div>
                 <div v-if="shopping.budget !== null"><dt>Лимит недели</dt><dd>{{ money(shopping.budget) }}</dd></div>
-                <div v-if="shopping.over_budget && shopping.budget !== null" class="over-budget"><dt>Превышение</dt><dd>{{ money(Number(shopping.package_total) - Number(shopping.budget)) }}</dd></div>
+                <div v-if="shopping.over_budget && shopping.budget !== null" class="over-budget"><dt>Превышение</dt><dd>{{ money(Number(shopping.weekly_total) - Number(shopping.budget)) }}</dd></div>
               </dl>
-              <p v-if="Number(shopping.package_total) > Number(shopping.estimated_total)" class="basket-leftover-note">Остатки упаковок на {{ money(Number(shopping.package_total) - Number(shopping.estimated_total)) }} — стоимость неиспользованной части купленных упаковок.</p>
+              <p v-if="Number(shopping.package_total) > Number(shopping.estimated_total)" class="basket-leftover-note">При покупке по текущим ценам и фасовке на остатки упаковок приходится {{ money(Number(shopping.package_total) - Number(shopping.estimated_total)) }}.</p>
+              <p v-if="customItems.length" class="muted">Свои позиции в стоимость не входят.</p>
               <p v-if="shopping.unpriced_items" class="muted">Нет цены для {{ plural(shopping.unpriced_items, 'позиции', 'позиций', 'позиций') }}.</p>
               <div v-if="todoCount + boughtCount" class="basket-progress">
                 <label for="shopping-completion">Куплено позиций: {{ boughtCount }} из {{ todoCount + boughtCount }}</label>

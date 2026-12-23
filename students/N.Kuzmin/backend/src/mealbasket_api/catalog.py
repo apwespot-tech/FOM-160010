@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .calculations import converted_quantity, planned_recipe
 from .dependencies import CurrentUser, Db
-from .models import Ingredient, MenuEntry, Recipe, RecipeIngredient
+from .models import Ingredient, MenuEntry, Recipe, RecipeIngredient, ShoppingPurchase
 from .schemas import (
     Diet,
     IngredientInput,
@@ -45,6 +45,19 @@ def owned_ingredients(
     if len(ingredients) != len(set(ids)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ингредиент не найден")
     return ingredients
+
+
+def lock_ingredient(db: Session, owner_id: int, ingredient_id: int) -> Ingredient:
+    # Serialize pantry corrections and purchases even if no stock row exists yet.
+    ingredient = db.scalar(
+        select(Ingredient)
+        .where(Ingredient.owner_id == owner_id, Ingredient.id == ingredient_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if ingredient is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ингредиент не найден")
+    return ingredient
 
 
 def owned_recipe(db: Session, owner_id: int, recipe_id: int) -> Recipe:
@@ -162,13 +175,7 @@ def update_ingredient_price(
 
 @router.delete("/ingredients/{ingredient_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_ingredient(ingredient_id: RecordId, db: Db, user: CurrentUser) -> None:
-    ingredient = db.scalar(
-        select(Ingredient).where(
-            Ingredient.owner_id == user.id, Ingredient.id == ingredient_id
-        )
-    )
-    if ingredient is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ингредиент не найден")
+    ingredient = lock_ingredient(db, user.id, ingredient_id)
     recipe_titles = db.scalars(
         select(Recipe.title)
         .join(RecipeIngredient, RecipeIngredient.recipe_id == Recipe.id)
@@ -186,6 +193,21 @@ def delete_ingredient(ingredient_id: RecordId, db: Db, user: CurrentUser) -> Non
             status.HTTP_409_CONFLICT,
             f"Ингредиент используется в рецептах: {', '.join(used_in)}. "
             "Удалите его из рецептов перед удалением из каталога.",
+        )
+    if (
+        db.scalar(
+            select(ShoppingPurchase.id)
+            .where(
+                ShoppingPurchase.owner_id == user.id,
+                ShoppingPurchase.ingredient_id == ingredient_id,
+            )
+            .limit(1)
+        )
+        is not None
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Ингредиент есть в истории покупок. Сначала снимите отметки о покупке.",
         )
     db.delete(ingredient)
     db.commit()
