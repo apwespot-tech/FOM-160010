@@ -25,12 +25,15 @@ const newImpression = ref({
 function handleImageChange(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
 
-  if (file) {
-    if (selectedImage.value.startsWith('blob:')) {
-      URL.revokeObjectURL(selectedImage.value)
-    }
-    selectedImage.value = URL.createObjectURL(file)
+  if (!file) return
+
+  const reader = new FileReader()
+
+  reader.onload = () => {
+    selectedImage.value = String(reader.result)
   }
+
+  reader.readAsDataURL(file)
 }
 
 
@@ -52,7 +55,7 @@ async function addImpression() {
       title: newImpression.value.title.trim(),
       description: newImpression.value.description.trim(),
       date: newImpression.value.date,
-      image: null,
+      image: selectedImage.value || null,
       size: 'large',
       is_favorite: false,
       category_id: selectedCategory.id,

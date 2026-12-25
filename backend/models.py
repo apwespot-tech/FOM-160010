@@ -32,7 +32,7 @@ class Impression(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="")
     date: Mapped[Date] = mapped_column(Date, nullable=False)
-    image: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    image: Mapped[str | None] = mapped_column(Text, nullable=True)
     size: Mapped[str] = mapped_column(
         String(10),
         default="medium",

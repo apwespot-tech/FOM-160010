@@ -72,13 +72,15 @@ function startEditing() {
 function handleEditImage(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]
 
-  if (file) {
-    if (editedImage.value.startsWith('blob:')) {
-      URL.revokeObjectURL(editedImage.value)
-    }
+  if (!file) return
 
-    editedImage.value = URL.createObjectURL(file)
+  const reader = new FileReader()
+
+  reader.onload = () => {
+    editedImage.value = String(reader.result)
   }
+
+  reader.readAsDataURL(file)
 }
 
 
@@ -100,7 +102,7 @@ async function saveChanges() {
       title: editForm.value.title.trim(),
       description: editForm.value.description.trim(),
       date: editForm.value.date,
-      image: impression.value.image,
+      image: editedImage.value || null,
       size: impression.value.size,
       is_favorite: impression.value.isFavorite,
       category_id: selectedCategory.id,
