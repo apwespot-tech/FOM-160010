@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { impressions, categories, loadImpressions } from '../data/impressions'
 import { deleteImpression as deleteImpressionFromApi } from '../api/impressions'
-import { profileName } from '../data/profile'
+import { profileName, saveProfileName } from '../data/profile'
 import { getWordForm } from '../utils/wordForms'
 
 const router = useRouter()
@@ -24,7 +24,7 @@ watch(profileName, (newName) => {
     const savedName = newName.trim() || 'Мой профиль'
 
     profileName.value = savedName
-    localStorage.setItem('profile-name', savedName)
+    saveProfileName(savedName)
     profileSaveStatus.value = 'saved'
   }, 1500)
 })

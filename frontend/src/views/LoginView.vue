@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { loginUser } from '../api/impressions'
+import { loadProfileName } from '../data/profile'
 
 const router = useRouter()
 
@@ -22,6 +23,7 @@ async function handleLogin() {
 
     localStorage.setItem('access_token', response.access_token)
     localStorage.setItem('user', JSON.stringify(response.user))
+    loadProfileName()
 
     await router.push({ name: 'home' })
   } catch (err) {
