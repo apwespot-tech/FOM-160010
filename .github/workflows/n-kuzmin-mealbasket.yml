@@ -1,0 +1,68 @@
+name: Meal Basket · N.Kuzmin
+
+on:
+  pull_request:
+    branches: [N.Kuzmin/main]
+    paths:
+      - 'students/N.Kuzmin/**'
+      - '.github/workflows/n-kuzmin-mealbasket.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: students/N.Kuzmin
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15.3'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.12.15'
+          enable-cache: true
+          cache-dependency-glob: students/N.Kuzmin/uv.lock
+      - name: Install Python workspace
+        run: uv sync --locked
+      - name: Lint, type-check and test
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked ty check
+          uv run --locked pytest
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: students/N.Kuzmin/frontend/package-lock.json
+      - name: Build frontend
+        working-directory: students/N.Kuzmin/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Check Compose stack
+        run: |
+          printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > "$RUNNER_TEMP/mealbasket.env"
+          docker compose --env-file "$RUNNER_TEMP/mealbasket.env" up --build --wait --wait-timeout 90
+          curl --fail-with-body --silent --show-error http://127.0.0.1:8080/api/health
+          curl --fail-with-body --silent --show-error http://127.0.0.1:8080/ -o /dev/null
+      - name: Test account isolation and mobile menu in Chromium
+        working-directory: students/N.Kuzmin/frontend
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
+      - name: Collect logs and stop Compose
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/mealbasket.env" ]; then
+            docker compose --env-file "$RUNNER_TEMP/mealbasket.env" logs --no-color
+            docker compose --env-file "$RUNNER_TEMP/mealbasket.env" down --volumes
+          fi
